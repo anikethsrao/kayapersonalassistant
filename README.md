@@ -21,7 +21,7 @@ Once per day, which starts at 4am. She briefs you on whichever happens first: lo
 ./build.sh            # -> build/Kaya.app
 ./build.sh install    # also copies to ~/Applications and replaces a running copy
 ```
-Requires the Xcode Command Line Tools (Swift 5.9+), macOS 14+.
+Requires the Xcode Command Line Tools (Swift 5.9+), macOS 14+. On-device requests are only compiled in with the macOS 26 SDK (Xcode 26), and only run on macOS 26+ with Apple Intelligence on.
 `Kaya --render-preview <dir>` writes PNGs of every mood and a sample briefing.
 
 ## Talking to Kaya (Hermes)
@@ -43,6 +43,15 @@ Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and K
 Hermes can't reach TickTick itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key.
 A timed task gets a TickTick reminder at its due time, and an all-day one at 9am that day.
 If the add fails, or Hermes answers without asking Kaya to add anything, Kaya says so in red in the chat.
+
+### Simple requests stay on your Mac
+On macOS 26 or later with Apple Intelligence on, Kaya uses Apple's on-device model (Foundation Models) to handle three kinds of request herself, without Hermes:
+- **Add:** "remind me to call mom tomorrow at 5" adds it straight to TickTick.
+- **Check:** "what's on today?", "anything overdue?", "what do I have Friday?", "what's in my inbox?" reads TickTick (undated tasks included).
+- **Complete:** "mark call mom as done" finds the task and asks "Mark *Call mom* as done?" first. If a few tasks fit, she lists them and asks which one.
+
+Anything else, anything the model isn't sure about, and every Mac without Apple Intelligence goes to Hermes as before.
+These turns don't appear in Hermes's conversation memory.
 
 ## Kaya's voice (Kokoro)
 

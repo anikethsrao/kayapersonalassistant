@@ -92,6 +92,7 @@ final class VoiceController: NSObject, ObservableObject {
     private var command = ""
     private var ticker: Timer?
     private var tapInstalled = false
+    private let local = LocalAssistant()
 
     private static let wake = try! NSRegularExpression(
         pattern: "\\b(hey|hi|hay|okay|ok|yo)[,.!\\s]+(kaya|kaia|kaiya|kaja|kya|kayah|caya|kyah|kiya)\\b[,.!?]?",
@@ -393,6 +394,14 @@ final class VoiceController: NSObject, ObservableObject {
         trim()
         phase = .thinking
         live = ""
+        // Simple task requests (add, check, complete) are handled on-device; everything else goes to Hermes.
+        if let handled = await local.handle(said, store: store) {
+            lines.append(ChatLine(fromUser: false, text: handled.text, isError: handled.isError))
+            trim()
+            if handled.isError { NSSound(named: "Basso")?.play() } else { store?.hop() }
+            if speakReplies { speak(handled.text) } else { backToWaiting() }
+            return
+        }
         do {
             let raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
             let (text, adds) = KayaActions.extract(from: raw)
