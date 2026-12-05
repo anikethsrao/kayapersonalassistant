@@ -1,0 +1,53 @@
+# Kaya 🦊
+
+A small desktop fox who briefs you on your TickTick tasks and today's calendar the first time you use your Mac each day.
+
+## Using her
+- **Click** Kaya to open or close today's briefing. **Drag** her anywhere. **Right-click** her, or use the paw icon in the menu bar, for the menu.
+- Tick the circle next to a task to complete it in TickTick.
+- The red badge shows how many tasks are overdue or due today.
+- Her moods: ❗ alert (something is overdue), ✨ happy (all done), 💭 thinking (loading), 💤 sleepy (late at night).
+
+## When she briefs you
+Once per day, which starts at 4am. She briefs you on whichever happens first: logging in, unlocking, waking the Mac, or your first keyboard/mouse activity of the day. If the network isn't ready yet, she retries a few times.
+
+## Setup
+1. **TickTick:** Settings → paste your TickTick API key (TickTick → Settings → Account → API Token) → Connect. It's checked against TickTick and stored in your Keychain. (Alternatively, "Use a Client ID & Secret instead" walks you through a full sign-in with a registered developer app, using the redirect URL `http://localhost:47615/callback`.)
+2. **Calendar:** TickTick's public API only exposes tasks, so meetings come from Apple Calendar (any account synced to this Mac). Allow access when asked.
+3. **Launch at login:** toggle it in Settings.
+
+## Building
+```bash
+./build.sh            # -> build/Kaya.app
+./build.sh install    # also copies to ~/Applications and replaces a running copy
+```
+Requires the Xcode Command Line Tools (Swift 5.9+), macOS 14+.
+`Kaya --render-preview <dir>` writes PNGs of every mood and a sample briefing.
+
+## Talking to Kaya (Hermes)
+
+Say **"Hey Kaya"** and then your question, or press **⌘K** from Kaya's menu, or type in her chat bubble.
+Kaya hands your words to the local Hermes agent:
+`hermes chat -c Kaya --create-if-missing -Q --query-file -`.
+One named session ("Kaya") keeps the conversation's memory.
+She shows the reply and reads it aloud.
+
+- Speech is recognised **on this Mac**. Kaya won't listen if on-device recognition isn't available.
+  Only what follows the wake word goes to Hermes.
+- Kaya's chats use Hermes's default model (currently Claude Haiku).
+- Kaya sends a short context line with each question: the time, today's open TickTick tasks and today's events.
+  This lets Hermes answer "what's on my plate?" questions.
+
+## Kaya's voice (Kokoro)
+
+Kaya speaks with **Kokoro "Bella"**, a voice model that runs entirely on this Mac.
+`./setup-kokoro.sh` installs it into `~/Library/Application Support/Kaya/kokoro`.
+That folder holds a Python 3.13 venv with `kokoro-onnx` and the ~350 MB model.
+
+Kaya keeps a small helper (`Resources/kokoro_server.py`) running so replies start quickly.
+The helper uses roughly 300–500 MB of RAM.
+Replies are spoken sentence by sentence.
+
+Pick another Kokoro or Apple voice in Settings → Voice & Hermes.
+If Kokoro is missing or fails, Kaya falls back to an Apple voice.
+`Kaya --say "text"` speaks one line in the current voice, for testing.
