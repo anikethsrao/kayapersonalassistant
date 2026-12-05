@@ -1,0 +1,65 @@
+import Foundation
+
+/// Hermes can't reach TickTick itself (Kaya holds the key), so when you ask Kaya to add a task or
+/// reminder, Hermes writes a one-line action into its reply and Kaya does the adding:
+///   KAYA_ADD_TASK {"title": "Call the dentist", "due": "2026-12-08T15:00", "allDay": false}
+enum KayaActions {
+    struct AddTask: Decodable, Equatable {
+        let title: String
+        let due: String?
+        let allDay: Bool?
+    }
+
+    static let instructions = """
+    Kaya can add tasks and reminders to the user's TickTick. You can't add them yourself, and no other tool \
+    or app should be used for this. When the user asks you to add a task, to-do or reminder (for example \
+    "remind me to…" or "add … to my list"), put one line per task anywhere in your reply, exactly like: \
+    KAYA_ADD_TASK {"title": "Call the dentist", "due": "YYYY-MM-DDTHH:MM", "allDay": false} \
+    Use the user's local time. For a day with no time, use "due": "YYYY-MM-DD" and "allDay": true. \
+    Leave out "due" if they gave no date. Kaya removes that line before showing or speaking your reply, \
+    so also say in plain words what you're adding. Never claim you added something without that line.
+    """
+
+    private static let pattern = try! NSRegularExpression(pattern: "`*KAYA_ADD_TASK`*\\s*(\\{[^\\n]*?\\})`*")
+
+    /// Pulls the actions out of a raw Hermes reply and returns the reply without them.
+    static func extract(from raw: String) -> (text: String, tasks: [AddTask]) {
+        let ns = raw as NSString
+        var tasks: [AddTask] = []
+        for m in pattern.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+            let json = ns.substring(with: m.range(at: 1))
+            if let t = try? JSONDecoder().decode(AddTask.self, from: Data(json.utf8)),
+               !t.title.trimmingCharacters(in: .whitespaces).isEmpty {
+                tasks.append(t)
+            }
+        }
+        let stripped = pattern.stringByReplacingMatches(in: raw, range: NSRange(location: 0, length: ns.length),
+                                                        withTemplate: "")
+            .replacingOccurrences(of: "```\\s*```", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (stripped, tasks)
+    }
+
+    /// "2026-12-08T15:00" (or with seconds) is a timed task; "2026-12-08" is all day. Local time.
+    static func parseDue(_ s: String?) -> (date: Date, allDay: Bool)? {
+        guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        for (format, allDay) in [("yyyy-MM-dd'T'HH:mm:ss", false), ("yyyy-MM-dd'T'HH:mm", false),
+                                 ("yyyy-MM-dd HH:mm", false), ("yyyy-MM-dd", true)] {
+            f.dateFormat = format
+            if let d = f.date(from: s) { return (d, allDay) }
+        }
+        if let d = ISO8601DateFormatter().date(from: s) { return (d, false) }
+        return nil
+    }
+
+    /// True when the user's words look like a request to add something, used to catch a reply
+    /// that says "done" without actually asking Kaya to add it.
+    static func looksLikeAddRequest(_ said: String) -> Bool {
+        said.range(of: "\\b(remind me (?!(what|when|where|who|how|why|of what)\\b)|set (a |an )?reminder|add (a |an )?(task|reminder|to-?do)|add .+ to (my )?(list|tasks|ticktick|to-?dos?)|create (a |an )?(task|reminder))\\b",
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+}

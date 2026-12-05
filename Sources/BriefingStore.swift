@@ -238,6 +238,31 @@ final class BriefingStore: ObservableObject {
         }
     }
 
+    /// Adds tasks Hermes asked for, then refreshes the briefing. Returns a line to show only if something went wrong.
+    func addTasks(_ adds: [KayaActions.AddTask]) async -> String? {
+        guard !adds.isEmpty else { return nil }
+        if isMock { return nil }
+        guard ttConnected, ticktick.isConnected else {
+            return "I couldn't add that: TickTick isn't connected. Open Settings to connect it."
+        }
+        var failed: [String] = []
+        for a in adds {
+            let due = KayaActions.parseDue(a.due)
+            do {
+                try await ticktick.createTask(title: a.title, due: due?.date,
+                                              isAllDay: a.allDay ?? due?.allDay ?? false)
+            } catch TickTickError.unauthorized {
+                disconnect()
+                errorText = "TickTick needs reconnecting. Open Settings to sign in again."
+                return "I couldn't add that: TickTick needs reconnecting. Open Settings to sign in again."
+            } catch {
+                failed.append("“\(a.title)” (\(error.localizedDescription))")
+            }
+        }
+        await refresh()
+        return failed.isEmpty ? nil : "I couldn't add " + failed.joined(separator: ", ") + " to TickTick."
+    }
+
     func disconnect() {
         ticktick.disconnect()
         ttConnected = false

@@ -138,12 +138,16 @@ final class TickTickClient: @unchecked Sendable {
 
     // MARK: requests
 
-    private func request(_ path: String, method: String = "GET") async throws -> Data {
+    private func request(_ path: String, method: String = "GET", json: [String: Any]? = nil) async throws -> Data {
         guard let token else { throw TickTickError.unauthorized }
         var req = URLRequest(url: URL(string: api + path)!)
         req.httpMethod = method
         req.timeoutInterval = 20
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let json {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { throw TickTickError.unauthorized }
@@ -218,6 +222,29 @@ final class TickTickClient: @unchecked Sendable {
 
     func complete(_ task: KTask) async throws {
         _ = try await request("/project/\(task.projectId)/task/\(task.id)/complete", method: "POST")
+    }
+
+    private static let sendFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
+        return f
+    }()
+
+    /// Adds a task to the TickTick Inbox. A timed task gets a reminder at its due time;
+    /// an all-day task gets one at 9am that day, so it actually nudges you.
+    func createTask(title: String, due: Date?, isAllDay: Bool) async throws {
+        var body: [String: Any] = ["title": title]
+        if let due {
+            let day = isAllDay ? Calendar.current.startOfDay(for: due) : due
+            let stamp = Self.sendFmt.string(from: day)
+            body["startDate"] = stamp
+            body["dueDate"] = stamp
+            body["isAllDay"] = isAllDay
+            body["timeZone"] = TimeZone.current.identifier
+            body["reminders"] = [isAllDay ? "TRIGGER:P0DT9H0M0S" : "TRIGGER:PT0S"]
+        }
+        _ = try await request("/task", method: "POST", json: body)
     }
 }
 

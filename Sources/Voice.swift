@@ -306,11 +306,24 @@ final class VoiceController: NSObject, ObservableObject {
         live = ""
         do {
             let raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
-            let reply = Hermes.plain(raw)
+            let (text, adds) = KayaActions.extract(from: raw)
+            var reply = Hermes.plain(text)
+            var problem: String?
+            if !adds.isEmpty {
+                if let store { problem = await store.addTasks(adds) }
+                else { problem = "I couldn't reach TickTick to add that." }
+                if reply.isEmpty {
+                    reply = adds.count == 1 ? "Added “\(adds[0].title)” to TickTick." : "Added \(adds.count) tasks to TickTick."
+                }
+            } else if KayaActions.looksLikeAddRequest(said) {
+                problem = "Heads up: nothing was added to TickTick. Try asking me again."
+            }
             lines.append(ChatLine(fromUser: false, text: reply))
+            if let problem { lines.append(ChatLine(fromUser: false, text: problem, isError: true)) }
             trim()
             store?.hop()
-            if speakReplies { speak(reply) } else { backToWaiting() }
+            let spokenText = problem.map { reply + " " + $0 } ?? reply
+            if speakReplies { speak(spokenText) } else { backToWaiting() }
         } catch {
             lines.append(ChatLine(fromUser: false, text: error.localizedDescription, isError: true))
             trim()
@@ -336,6 +349,7 @@ final class VoiceController: NSObject, ObservableObject {
             : "They typed this in Kaya's chat bubble. Keep it brief and plain text, no markdown."
         return """
         [You're answering through Kaya, the user's little desktop-pet assistant on their Mac. \(how) \
+        \(KayaActions.instructions) \
         Context — \(ctx.joined(separator: " "))]
 
         \(said)
