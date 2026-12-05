@@ -57,31 +57,42 @@ enum LocalIntents {
 
 #if canImport(FoundationModels)
 
+// The schema is built at runtime (DynamicGenerationSchema) rather than with @Generable/@Guide,
+// because those macros need a compiler plugin that only ships with full Xcode, not the Command Line Tools.
 @available(macOS 26.0, *)
-@Generable
-enum IntentKind { case addTask, checkTasks, completeTask, other }
+enum IntentSchema {
+    static let kinds = ["addTask", "checkTasks", "completeTask", "other"]
+    static let scopes = ["today", "overdue", "tomorrow", "thisWeek", "oneDay", "noDate", "all", "notAsked"]
 
-@available(macOS 26.0, *)
-@Generable
-enum TaskScope { case today, overdue, tomorrow, thisWeek, oneDay, noDate, all, notAsked }
+    static func make() throws -> GenerationSchema {
+        func prop(_ name: String, _ description: String, _ schema: DynamicGenerationSchema) -> DynamicGenerationSchema.Property {
+            DynamicGenerationSchema.Property(name: name, description: description, schema: schema, isOptional: false)
+        }
+        let root = DynamicGenerationSchema(
+            name: "KayaIntent", description: "What the user wants Kaya to do",
+            properties: [
+                prop("kind", "addTask, checkTasks, completeTask, or other for anything else",
+                     DynamicGenerationSchema(name: "IntentKind", description: nil, anyOf: kinds)),
+                prop("confidence", "How sure you are about kind, from 0 to 100",
+                     DynamicGenerationSchema(type: Int.self, guides: [.range(0...100)])),
+                prop("title", "addTask: a short task title without date or time words. completeTask: the words naming the task. Otherwise empty.",
+                     DynamicGenerationSchema(type: String.self, guides: [])),
+                prop("date", "addTask, or checkTasks for one day: YYYY-MM-DD, or YYYY-MM-DDTHH:MM when a time is given, local time. Empty if none.",
+                     DynamicGenerationSchema(type: String.self, guides: [])),
+                prop("scope", "checkTasks: which tasks they asked about. notAsked for other kinds.",
+                     DynamicGenerationSchema(name: "TaskScope", description: nil, anyOf: scopes)),
+            ])
+        return try GenerationSchema(root: root, dependencies: [])
+    }
+}
 
-@available(macOS 26.0, *)
-@Generable(description: "What the user wants Kaya to do")
+/// The model's answer, read out of the generated content.
 struct KayaIntent {
-    @Guide(description: "addTask, checkTasks, completeTask, or other for anything else")
-    var kind: IntentKind
-
-    @Guide(description: "How sure you are about kind, from 0 to 100", .range(0...100))
+    var kind: String
     var confidence: Int
-
-    @Guide(description: "addTask: a short task title without date or time words. completeTask: the words naming the task. Otherwise empty.")
     var title: String
-
-    @Guide(description: "addTask, or checkTasks for one day: YYYY-MM-DD, or YYYY-MM-DDTHH:MM when a time is given, local time. Empty if none.")
     var date: String
-
-    @Guide(description: "checkTasks: which tasks they asked about. notAsked for other kinds.")
-    var scope: TaskScope
+    var scope: String
 }
 
 @available(macOS 26.0, *)
@@ -89,9 +100,15 @@ enum OnDeviceIntents {
     static func classify(_ said: String) async -> LocalRequest? {
         let session = LanguageModelSession(instructions: instructions())
         do {
-            let r = try await session.respond(to: said, generating: KayaIntent.self,
+            let r = try await session.respond(to: said, schema: try IntentSchema.make(),
                                               options: GenerationOptions(sampling: .greedy))
-            return map(r.content, said: said)
+            let c = r.content
+            let intent = KayaIntent(kind: try c.value(String.self, forProperty: "kind"),
+                                    confidence: try c.value(Int.self, forProperty: "confidence"),
+                                    title: try c.value(String.self, forProperty: "title"),
+                                    date: try c.value(String.self, forProperty: "date"),
+                                    scope: try c.value(String.self, forProperty: "scope"))
+            return map(intent, said: said)
         } catch {
             return nil      // guardrails, context, model busy, anything: Hermes takes it
         }
@@ -102,7 +119,7 @@ enum OnDeviceIntents {
         let title = i.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
         let date = i.date.trimmingCharacters(in: .whitespaces)
         switch i.kind {
-        case .addTask:
+        case "addTask":
             guard !title.isEmpty, LocalIntents.soundsLikeAdd(said) else { return nil }
             let due = KayaActions.parseDue(date)
             if !date.isEmpty && due == nil { return nil }       // a date we can't read: let Hermes try
@@ -110,22 +127,22 @@ enum OnDeviceIntents {
                                                    options: [.regularExpression, .caseInsensitive])
             return .add(KayaActions.AddTask(title: clean.prefix(1).uppercased() + clean.dropFirst(),
                                             due: due == nil ? nil : date, allDay: due?.allDay))
-        case .checkTasks:
+        case "checkTasks":
             switch i.scope {
-            case .today: return .check(.today, day: nil)
-            case .overdue: return .check(.overdue, day: nil)
-            case .tomorrow: return .check(.tomorrow, day: nil)
-            case .thisWeek: return .check(.week, day: nil)
-            case .noDate: return .check(.undated, day: nil)
-            case .all: return .check(.all, day: nil)
-            case .oneDay:
+            case "today": return .check(.today, day: nil)
+            case "overdue": return .check(.overdue, day: nil)
+            case "tomorrow": return .check(.tomorrow, day: nil)
+            case "thisWeek": return .check(.week, day: nil)
+            case "noDate": return .check(.undated, day: nil)
+            case "all": return .check(.all, day: nil)
+            case "oneDay":
                 guard let d = KayaActions.parseDue(date)?.date else { return nil }
                 return .check(.day, day: Calendar.current.startOfDay(for: d))
-            case .notAsked: return nil
+            default: return nil
             }
-        case .completeTask:
+        case "completeTask":
             return title.isEmpty ? nil : .complete(title)
-        case .other:
+        default:
             return nil
         }
     }
