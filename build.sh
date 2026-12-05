@@ -15,6 +15,8 @@ cp Resources/kokoro_server.py "$APP/Contents/Resources/"
 "$APP/Contents/MacOS/Kaya" --render-icons build/Kaya.iconset
 iconutil -c icns build/Kaya.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
+# Finder/iCloud extended attributes make codesign fail ("resource fork ... not allowed").
+xattr -cr "$APP"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 

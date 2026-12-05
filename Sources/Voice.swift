@@ -18,11 +18,52 @@ struct ChatLine: Identifiable, Equatable {
 }
 
 /// Audio buffers arrive on a realtime thread; this hands them to whichever recognition request is current.
+/// It also keeps the last fraction of a second of audio, so a request started by a click or a key
+/// still hears a word you began saying just before it existed.
 private final class RequestBox: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); request = r; lock.unlock() }
-    func append(_ b: AVAudioPCMBuffer) { lock.lock(); request?.append(b); lock.unlock() }
+    private var recent: [AVAudioPCMBuffer] = []
+    private var recentFrames: AVAudioFrameCount = 0
+    private let keepSeconds = 0.6
+
+    /// `preroll`: first feed the new request the audio captured just before it.
+    func set(_ r: SFSpeechAudioBufferRecognitionRequest?, preroll: Bool = false) {
+        lock.lock(); defer { lock.unlock() }
+        request = r
+        if let r, preroll { recent.forEach { r.append($0) } }
+    }
+
+    func append(_ b: AVAudioPCMBuffer) {
+        lock.lock(); defer { lock.unlock() }
+        request?.append(b)
+        guard let copy = Self.copy(b) else { return }
+        recent.append(copy)
+        recentFrames += copy.frameLength
+        let keep = AVAudioFrameCount(b.format.sampleRate * keepSeconds)
+        while recentFrames > keep, let first = recent.first, recentFrames - first.frameLength >= keep {
+            recent.removeFirst()
+            recentFrames -= first.frameLength
+        }
+    }
+
+    func clearRecent() { lock.lock(); recent.removeAll(); recentFrames = 0; lock.unlock() }
+
+    private static func copy(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let c = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength) else { return nil }
+        c.frameLength = b.frameLength
+        let n = Int(b.format.channelCount), frames = Int(b.frameLength)
+        if let src = b.floatChannelData, let dst = c.floatChannelData {
+            for ch in 0..<(b.format.isInterleaved ? 1 : n) {
+                dst[ch].update(from: src[ch], count: frames * (b.format.isInterleaved ? n : 1))
+            }
+        } else if let src = b.int16ChannelData, let dst = c.int16ChannelData {
+            for ch in 0..<(b.format.isInterleaved ? 1 : n) {
+                dst[ch].update(from: src[ch], count: frames * (b.format.isInterleaved ? n : 1))
+            }
+        } else { return nil }
+        return c
+    }
 }
 
 /// Wake word ("Hey Kaya") → capture what follows → ask Hermes → show + speak the reply.
@@ -43,7 +84,9 @@ final class VoiceController: NSObject, ObservableObject {
     private var task: SFSpeechRecognitionTask?
     private var generation = 0
     private var taskStarted = Date()
-    private var wakeEnd = 0                 // UTF-16 offset in the transcript where the command starts
+    private var carried = ""                // command words from earlier recogniser segments (see updateCommand)
+    private var carriedBefore = ""
+    private var segmentEndRaw: String?      // transcript at the last segment end, until we know if it reset
     private var heardAt = Date()
     private var lastChange = Date()
     private var command = ""
@@ -176,7 +219,7 @@ final class VoiceController: NSObject, ObservableObject {
         return true
     }
 
-    private func startTask() {
+    private func startTask(preroll: Bool = false) {
         task?.cancel()
         generation += 1
         let gen = generation
@@ -185,13 +228,18 @@ final class VoiceController: NSObject, ObservableObject {
         req.requiresOnDeviceRecognition = true
         req.contextualStrings = ["Kaya", "Hey Kaya", "Okay Kaya"]
         req.addsPunctuation = false
-        box.set(req)
+        box.set(req, preroll: preroll)
         taskStarted = Date()
         task = recognizer?.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let final = result?.isFinal ?? false
+            // macOS fills in metadata when it closes an utterance after a pause; on-device recognition
+            // then often starts the next transcript from scratch (see updateCommand).
+            let segmentEnded = result?.speechRecognitionMetadata != nil
             let failed = error != nil
-            Task { @MainActor in self?.handle(gen: gen, text: text, final: final, failed: failed) }
+            Task { @MainActor in
+                self?.handle(gen: gen, text: text, final: final, segmentEnded: segmentEnded, failed: failed)
+            }
         }
     }
 
@@ -202,6 +250,7 @@ final class VoiceController: NSObject, ObservableObject {
         box.set(nil)
         if engine.isRunning { engine.stop() }
         if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
+        box.clearRecent()
         live = ""
     }
 
@@ -212,51 +261,91 @@ final class VoiceController: NSObject, ObservableObject {
         }
     }
 
-    private func handle(gen: Int, text: String?, final: Bool, failed: Bool) {
+    private func handle(gen: Int, text: String?, final: Bool, segmentEnded: Bool, failed: Bool) {
         guard gen == generation else { return }
         switch phase {
         case .waiting:
-            if let text, let m = Self.wake.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
-                wakeEnd = m.range.location + m.range.length
-                beginHearing(fresh: false, transcript: text)
+            if let text, Self.wake.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
+                beginHearing(fresh: false, transcript: text, segmentEnded: segmentEnded)
             } else if final || failed {
                 // The recogniser ends a task after a pause or its time limit: just start another.
                 startTask()
             }
         case .hearing:
-            if let text { updateCommand(from: text) }
+            if let text { updateCommand(from: text, segmentEnded: segmentEnded) }
             if final || failed { finishHearing() }
         default:
             break
         }
     }
 
-    private func beginHearing(fresh: Bool, transcript: String = "") {
+    private func beginHearing(fresh: Bool, transcript: String = "", segmentEnded: Bool = false) {
         if fresh {
             guard startEngine() else { return }
-            wakeEnd = 0
-            startTask()
+            startTask(preroll: true)
             startTicker()
         }
         phase = .hearing
         heardAt = Date()
         lastChange = Date()
         command = ""
+        carried = ""
+        carriedBefore = ""
+        segmentEndRaw = nil
         live = ""
         NSSound(named: "Tink")?.play()
         onWake()
-        if !transcript.isEmpty { updateCommand(from: transcript) }
+        if !transcript.isEmpty { updateCommand(from: transcript, segmentEnded: segmentEnded) }
     }
 
-    private func updateCommand(from text: String) {
-        let ns = text as NSString
-        let tail = wakeEnd <= ns.length ? ns.substring(from: wakeEnd) : ""
-        let cmd = tail.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+    /// Turns the recogniser's running transcript into the request.
+    ///
+    /// Two things used to eat the start of what you said:
+    /// - The command was cut out of the transcript at a fixed character offset (where "Hey Kaya" ended).
+    ///   But after a pause — like the one you naturally leave for the chime — on-device recognition
+    ///   restarts the transcript with only the new words, so that offset landed in the middle of your
+    ///   first word or past it. Now the wake phrase is found again in each transcript, and a transcript
+    ///   without it is all request.
+    /// - The same reset after a pause mid-request dropped everything before the pause. Now the words so
+    ///   far are carried over whenever macOS marks the end of an utterance, unless the next transcript
+    ///   turns out to still contain them.
+    private func updateCommand(from text: String, segmentEnded: Bool = false) {
+        if let prev = segmentEndRaw {
+            segmentEndRaw = nil
+            // Older/newer macOS versions keep the earlier words in the transcript: don't count them twice.
+            if Self.squash(text).hasPrefix(Self.squash(prev)) { carried = carriedBefore }
+        }
+        let cmd = Self.join(carried, Self.request(in: text))
+        if segmentEnded {
+            carriedBefore = carried
+            carried = cmd
+            segmentEndRaw = text
+        }
         if cmd != command {
             command = cmd
             live = cmd
             lastChange = Date()
         }
+    }
+
+    /// The part of a transcript after the last "Hey Kaya" (all of it if there is none).
+    private static func request(in text: String) -> String {
+        let ns = text as NSString
+        let tail: String
+        if let m = wake.matches(in: text, range: NSRange(location: 0, length: ns.length)).last {
+            tail = ns.substring(from: m.range.location + m.range.length)
+        } else {
+            tail = text
+        }
+        return tail.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+    }
+
+    private static func join(_ a: String, _ b: String) -> String {
+        a.isEmpty ? b : b.isEmpty ? a : a + " " + b
+    }
+
+    private static func squash(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
     private func tick() {
@@ -306,11 +395,24 @@ final class VoiceController: NSObject, ObservableObject {
         live = ""
         do {
             let raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
-            let reply = Hermes.plain(raw)
+            let (text, adds) = KayaActions.extract(from: raw)
+            var reply = Hermes.plain(text)
+            var problem: String?
+            if !adds.isEmpty {
+                if let store { problem = await store.addTasks(adds) }
+                else { problem = "I couldn't reach TickTick to add that." }
+                if reply.isEmpty {
+                    reply = adds.count == 1 ? "Added “\(adds[0].title)” to TickTick." : "Added \(adds.count) tasks to TickTick."
+                }
+            } else if KayaActions.looksLikeAddRequest(said) {
+                problem = "Heads up: nothing was added to TickTick. Try asking me again."
+            }
             lines.append(ChatLine(fromUser: false, text: reply))
+            if let problem { lines.append(ChatLine(fromUser: false, text: problem, isError: true)) }
             trim()
             store?.hop()
-            if speakReplies { speak(reply) } else { backToWaiting() }
+            let spokenText = problem.map { reply + " " + $0 } ?? reply
+            if speakReplies { speak(spokenText) } else { backToWaiting() }
         } catch {
             lines.append(ChatLine(fromUser: false, text: error.localizedDescription, isError: true))
             trim()
@@ -336,6 +438,7 @@ final class VoiceController: NSObject, ObservableObject {
             : "They typed this in Kaya's chat bubble. Keep it brief and plain text, no markdown."
         return """
         [You're answering through Kaya, the user's little desktop-pet assistant on their Mac. \(how) \
+        \(KayaActions.instructions) \
         Context — \(ctx.joined(separator: " "))]
 
         \(said)

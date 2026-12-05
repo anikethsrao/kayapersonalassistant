@@ -38,6 +38,12 @@ She shows the reply and reads it aloud.
 - Kaya sends a short context line with each question: the time, today's open TickTick tasks and today's events.
   This lets Hermes answer "what's on my plate?" questions.
 
+### Adding tasks and reminders
+Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and Kaya adds it to your TickTick Inbox.
+Hermes can't reach TickTick itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key.
+A timed task gets a TickTick reminder at its due time, and an all-day one at 9am that day.
+If the add fails, or Hermes answers without asking Kaya to add anything, Kaya says so in red in the chat.
+
 ## Kaya's voice (Kokoro)
 
 Kaya speaks with **Kokoro "Bella"**, a voice model that runs entirely on this Mac.
