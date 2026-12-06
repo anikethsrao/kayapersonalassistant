@@ -48,14 +48,18 @@ enum LocalIntents {
         return nil
     }
 
+    /// Returns `op`'s result, or nil after `seconds`, whichever comes first. It doesn't wait for a cancelled
+    /// model call to wind down (a task group would), so a stalled model can't hold up the Hermes fallback.
     private static func withTimeout<T: Sendable>(_ seconds: Double,
                                                  _ op: @escaping @Sendable () async -> T?) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await op() }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        await withCheckedContinuation { (cont: CheckedContinuation<T?, Never>) in
+            let gate = ResumeOnce(cont)
+            let work = Task { gate.resume(await op()) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                work.cancel()
+                gate.resume(nil)
+            }
         }
     }
 
@@ -220,6 +224,17 @@ enum OnDeviceIntents {
 }
 
 #endif
+
+/// Resumes a continuation exactly once, from whichever caller gets there first.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<T?, Never>?
+    init(_ cont: CheckedContinuation<T?, Never>) { self.cont = cont }
+    func resume(_ value: T?) {
+        lock.lock(); let c = cont; cont = nil; lock.unlock()
+        c?.resume(returning: value)
+    }
+}
 
 /// Finds the open task(s) a few spoken words refer to.
 enum TaskMatcher {
