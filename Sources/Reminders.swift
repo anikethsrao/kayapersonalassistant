@@ -108,7 +108,8 @@ final class RemindersClient: @unchecked Sendable {
     }
 
     /// The list a new reminder goes to: the one the user named, else the one picked in Settings,
-    /// else their default list. `missing` is set when they named a list that doesn't exist.
+    /// else their default list. `missing` is set when they named a list Kaya can't add to
+    /// (it doesn't exist, or it's read-only).
     func targetList(named name: String?) -> (list: EKCalendar?, missing: String?) {
         let fallback: EKCalendar? = {
             if let id = UserDefaults.standard.string(forKey: Self.targetListKey), !id.isEmpty,
@@ -118,7 +119,13 @@ final class RemindersClient: @unchecked Sendable {
         guard let wanted = name?.trimmingCharacters(in: .whitespacesAndNewlines), !wanted.isEmpty else {
             return (fallback, nil)
         }
-        let all = store.calendars(for: .reminder).filter(\.allowsContentModifications)
+        // Lists in the same account as the default list come first, so a name shared across accounts
+        // (iCloud and Exchange both having "Groceries") resolves the same way every time.
+        let home = store.defaultCalendarForNewReminders()?.source?.sourceIdentifier
+        let all = store.calendars(for: .reminder).filter(\.allowsContentModifications).sorted {
+            let a = $0.source?.sourceIdentifier == home, b = $1.source?.sourceIdentifier == home
+            return a != b ? a : $0.calendarIdentifier < $1.calendarIdentifier
+        }
         func norm(_ s: String) -> String {
             s.lowercased().replacingOccurrences(of: "^(my|the)\\s+|\\s+list$", with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)

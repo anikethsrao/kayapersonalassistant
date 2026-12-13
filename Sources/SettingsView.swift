@@ -81,7 +81,11 @@ struct SettingsView: View {
                       systemImage: "checkmark.seal.fill")
                     .foregroundStyle(K.teal)
                     .fixedSize(horizontal: false, vertical: true)
-                Picker("New reminders go to", selection: $remindersListID) {
+                Picker("New reminders go to", selection: Binding(
+                    // A saved list that was deleted or made read-only shows (and acts) as the default.
+                    get: { store.reminders.lists.contains { $0.calendarIdentifier == remindersListID && $0.allowsContentModifications }
+                           ? remindersListID : "" },
+                    set: { remindersListID = $0 })) {
                     Text("Default list" + (store.reminders.defaultListName.map { " (\($0))" } ?? "")).tag("")
                     ForEach(store.reminders.lists.filter(\.allowsContentModifications), id: \.calendarIdentifier) {
                         Text($0.title).tag($0.calendarIdentifier)

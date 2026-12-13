@@ -348,7 +348,7 @@ final class BriefingStore: ObservableObject {
                     let target = reminders.targetList(named: a.list)
                     let used = try reminders.createTask(title: a.title, due: due?.date, isAllDay: allDay, list: target.list)
                     if let missing = target.missing {
-                        notes.append("I couldn't find a list called “\(missing)”, so “\(a.title)” went to \(used).")
+                        notes.append("I couldn't add to a list called “\(missing)”, so “\(a.title)” went to \(used).")
                     }
                 }
             } catch where Self.isAccessError(error) {

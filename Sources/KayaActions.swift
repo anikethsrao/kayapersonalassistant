@@ -73,7 +73,7 @@ enum KayaActions {
     /// True when the user's words look like a request to add something, used to catch a reply
     /// that says "done" without actually asking Kaya to add it.
     static func looksLikeAddRequest(_ said: String) -> Bool {
-        said.range(of: "\\b(remind me (?!(what|when|where|who|how|why|of what)\\b)|set (a |an )?reminder|add (a |an )?(task|reminder|to-?do)|add .+ to (my )?(list|tasks|ticktick|to-?dos?)|create (a |an )?(task|reminder))\\b",
+        said.range(of: "\\b(remind me (?!(what|when|where|who|how|why|of what)\\b)|set (a |an )?reminder|add (a |an )?(task|reminder|to-?do)|add .+ to (my )?(list|tasks|ticktick|reminders|to-?dos?)|(add|put) .+ (to|on|in|into) (my|the) [\\w' -]{1,30} list|create (a |an )?(task|reminder))\\b",
                    options: [.regularExpression, .caseInsensitive]) != nil
     }
 }
