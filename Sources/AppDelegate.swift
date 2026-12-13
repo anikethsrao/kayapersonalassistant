@@ -162,6 +162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         voice.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.relayoutBubble() } }
             .store(in: &bag)
+        layout.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.relayoutBubble() } }
+            .store(in: &bag)
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.voice.syncWithSettings() }
@@ -327,15 +330,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var x = pet.midX - size.width + 64
         x = min(max(x, vf.minX + 4), vf.maxX - size.width - 4)
         let headTop = pet.maxY - 14
-        let fitsAbove = headTop + size.height <= vf.maxY
-        let y = fitsAbove ? headTop : pet.minY - size.height + 18
+        let roomAbove = vf.maxY - headTop - 4
+        let roomBelow = pet.minY + 18 - vf.minY - 4
 
-        let tailOnTop = !fitsAbove
+        // Everything except the scrolling list (header, buttons, tail, padding).
+        let chrome = size.height - layout.listShown
+        let fullHeight = chrome + layout.listNatural
+        // Go above if it all fits there; otherwise use whichever side has more room and let the list scroll.
+        let above = fullHeight <= roomAbove || roomAbove >= roomBelow
+        let room = above ? roomAbove : roomBelow
+        let cap = max(room - chrome, 120)
+        if abs(layout.listCap - cap) > 0.5 { layout.listCap = cap }
+
+        let height = chrome + min(layout.listNatural, cap)
+        var y = above ? headTop : pet.minY - height + 18
+        y = min(max(y, vf.minY + 4), vf.maxY - height - 4)
+
+        let tailOnTop = !above
         let tailX = pet.midX - x
         if layout.tailOnTop != tailOnTop { layout.tailOnTop = tailOnTop }
         if abs(layout.tailX - tailX) > 0.5 { layout.tailX = tailX }
 
-        let frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        let frame = NSRect(x: x, y: y, width: size.width, height: height)
         if bubbleWindow.frame != frame { bubbleWindow.setFrame(frame, display: true) }
     }
 

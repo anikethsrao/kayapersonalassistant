@@ -3,6 +3,46 @@ import SwiftUI
 final class BubbleLayout: ObservableObject {
     @Published var tailX: CGFloat = 300
     @Published var tailOnTop = false
+    /// Full height of the scrolling list, measured by the view.
+    @Published var listNatural: CGFloat = 0
+    /// Tallest the scrolling list may be so the whole bubble stays on screen (set by AppDelegate).
+    @Published var listCap: CGFloat = .greatestFiniteMagnitude
+    var listShown: CGFloat { min(listNatural, listCap) }
+}
+
+private struct ListHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A list area that grows with its content until the bubble would leave the screen, then scrolls.
+struct CappedScroll<Content: View>: View {
+    @ObservedObject var layout: BubbleLayout
+    /// When this changes, scroll to the item with this id (used to keep chat pinned to the newest line).
+    var follow: AnyHashable? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: true) {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { g in
+                        Color.clear.preference(key: ListHeightKey.self, value: g.size.height)
+                    })
+            }
+            .defaultScrollAnchor(follow == nil ? .top : .bottom)
+            .frame(height: layout.listShown)
+            .onPreferenceChange(ListHeightKey.self) { h in
+                if abs(layout.listNatural - h) > 0.5 { layout.listNatural = h }
+            }
+            .onChange(of: follow) { _, id in
+                guard let id else { return }
+                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) } }
+            }
+            .onDisappear { layout.listNatural = 0 }
+        }
+    }
 }
 
 struct BubbleActions {
@@ -46,7 +86,7 @@ struct BubbleView: View {
     private var card: some View {
         Group {
             if store.chatMode, let voice {
-                ChatPanel(voice: voice, store: store, actions: actions)
+                ChatPanel(voice: voice, store: store, layout: layout, actions: actions)
             } else {
                 briefing
             }
@@ -76,10 +116,16 @@ struct BubbleView: View {
 
             if !store.ttConnected { connectCallout }
 
-            if store.tab == .upcoming {
-                upcomingList
-            } else {
-                todayList
+            if hasList {
+                CappedScroll(layout: layout) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if store.tab == .upcoming {
+                            upcomingList
+                        } else {
+                            todayList
+                        }
+                    }
+                }
             }
             if let err = store.errorText {
                 Label(err, systemImage: "wifi.exclamationmark")
@@ -95,41 +141,37 @@ struct BubbleView: View {
     @ViewBuilder private var todayList: some View {
         if !store.events.isEmpty {
             section("On the calendar", icon: "calendar", tint: K.teal, count: store.events.count) {
-                ForEach(store.events.prefix(6)) { EventRow(event: $0) }
-                more(store.events.count - 6)
+                ForEach(store.events) { EventRow(event: $0) }
             }
         }
         if !store.overdue.isEmpty {
             section("Overdue", icon: "exclamationmark.circle.fill", tint: K.coral, count: store.openOverdue.count) {
-                ForEach(store.overdue.prefix(5)) { t in
+                ForEach(store.overdue) { t in
                     TaskRow(task: t, done: store.completed.contains(t.id), late: true) {
                         Task { await store.complete(t) }
                     }
                 }
-                more(store.overdue.count - 5)
             }
         }
         if !store.dueToday.isEmpty {
             section("Due today", icon: "checklist", tint: K.fur, count: store.openToday.count) {
-                ForEach(store.dueToday.prefix(7)) { t in
+                ForEach(store.dueToday) { t in
                     TaskRow(task: t, done: store.completed.contains(t.id), late: false) {
                         Task { await store.complete(t) }
                     }
                 }
-                more(store.dueToday.count - 7)
             }
         }
     }
 
+    private var hasList: Bool {
+        store.tab == .upcoming
+            ? !store.upcomingByDay.isEmpty
+            : !(store.events.isEmpty && store.overdue.isEmpty && store.dueToday.isEmpty)
+    }
+
     @ViewBuilder private var upcomingList: some View {
-        let groups = store.upcomingByDay
-        let limit = 12
-        let shown = groups.reduce(into: [(day: Date, tasks: [KTask])]()) { acc, g in
-            let used = acc.reduce(0) { $0 + $1.tasks.count }
-            let room = limit - used
-            if room > 0 { acc.append((g.day, Array(g.tasks.prefix(room)))) }
-        }
-        ForEach(shown, id: \.day) { g in
+        ForEach(store.upcomingByDay, id: \.day) { g in
             section(BriefingStore.dayLabel(g.day), icon: "calendar.day.timeline.left", tint: K.ink.opacity(0.7),
                     count: g.tasks.filter { !store.completed.contains($0.id) }.count) {
                 ForEach(g.tasks) { t in
@@ -139,7 +181,6 @@ struct BubbleView: View {
                 }
             }
         }
-        more(store.upcoming.count - limit)
     }
 
     private var header: some View {
@@ -214,15 +255,6 @@ struct BubbleView: View {
         }
     }
 
-    @ViewBuilder
-    private func more(_ n: Int) -> some View {
-        if n > 0 {
-            Text("+ \(n) more")
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundColor(K.ink.opacity(0.45))
-                .padding(.leading, 25)
-        }
-    }
 }
 
 // MARK: - Rows
