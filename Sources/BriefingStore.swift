@@ -142,8 +142,7 @@ final class BriefingStore: ObservableObject {
         let base = briefingSpeech
         // Never speak a line fetched for a different home city than the one set now.
         guard let w = weatherLine, weatherCity == Weather.homeCity,
-              Date().timeIntervalSince(weatherAt) < 3 * 3600,
-              ttConnected || !events.isEmpty, lastUpdated != nil else { return base }
+              Date().timeIntervalSince(weatherAt) < 3 * 3600, lastUpdated != nil else { return base }
         return base + " " + w
     }
 

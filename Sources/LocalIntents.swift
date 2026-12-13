@@ -307,7 +307,7 @@ final class LocalAssistant {
             guard let text = await LocalIntents.quickAnswer(said) else { return nil }
             return (text, false)
         case .weather(let day, let place):
-            guard let text = await LocalIntents.withTimeout(12, { await Weather.answer(day: day, place: place) })
+            guard let text = await LocalIntents.withTimeout(6, { await Weather.answer(day: day, place: place) })
             else { return nil }
             return (text, false)
         }
