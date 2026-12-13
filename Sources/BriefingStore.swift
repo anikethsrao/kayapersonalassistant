@@ -187,7 +187,7 @@ final class BriefingStore: ObservableObject {
         if city != weatherCity { weatherLine = nil; weatherCity = city }
         weatherTask?.cancel()
         weatherTask = Task {
-            let line = await Weather.briefingLine()
+            let line = await Weather.briefingLine(city: city)
             guard gen == weatherGen else { return }
             if let line {
                 weatherLine = line; weatherAt = Date()

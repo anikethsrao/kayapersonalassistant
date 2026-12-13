@@ -51,8 +51,8 @@ enum Weather {
     }
 
     /// One short line for the morning briefing, or nil.
-    static func briefingLine() async -> String? {
-        guard let f = try? await forecast(for: homeCity),
+    static func briefingLine(city: String = homeCity) async -> String? {
+        guard let f = try? await forecast(for: city),
               let t = f.days.first else { return nil }
         return "Outside it's \(deg(f.temp)) and \(describe(f.code)), with a high of \(deg(t.high))\(chance(t))."
     }
