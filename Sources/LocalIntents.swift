@@ -9,6 +9,7 @@ enum LocalRequest {
     case check(CheckScope, day: Date?)
     case complete(String)            // words that name the task
     case quickAnswer                 // a simple question Apple's model can answer itself
+    case weather(day: Date?, place: String?)
 }
 
 enum CheckScope { case today, overdue, tomorrow, week, day, undated, all }
@@ -76,7 +77,7 @@ enum LocalIntents {
 // because those macros need a compiler plugin that only ships with full Xcode, not the Command Line Tools.
 @available(macOS 26.0, *)
 enum IntentSchema {
-    static let kinds = ["addTask", "checkTasks", "completeTask", "quickAnswer", "other"]
+    static let kinds = ["addTask", "checkTasks", "completeTask", "checkWeather", "quickAnswer", "other"]
     static let scopes = ["today", "overdue", "tomorrow", "thisWeek", "oneDay", "noDate", "all", "notAsked"]
 
     static func make() throws -> GenerationSchema {
@@ -86,13 +87,15 @@ enum IntentSchema {
         let root = DynamicGenerationSchema(
             name: "KayaIntent", description: "What the user wants Kaya to do",
             properties: [
-                prop("kind", "addTask, checkTasks, completeTask, quickAnswer, or other for anything else",
+                prop("kind", "addTask, checkTasks, completeTask, checkWeather, quickAnswer, or other for anything else",
                      DynamicGenerationSchema(name: "IntentKind", description: nil, anyOf: kinds)),
                 prop("confidence", "How sure you are about kind, from 0 to 100",
                      DynamicGenerationSchema(type: Int.self, guides: [.range(0...100)])),
                 prop("title", "addTask: a short task title without date or time words. completeTask: the words naming the task. Otherwise empty.",
                      DynamicGenerationSchema(type: String.self, guides: [])),
-                prop("date", "addTask, or checkTasks for one day: YYYY-MM-DD, or YYYY-MM-DDTHH:MM when a time is given, local time. Empty if none.",
+                prop("place", "checkWeather: the city or place they named. Otherwise empty.",
+                     DynamicGenerationSchema(type: String.self, guides: [])),
+                prop("date", "addTask, checkWeather, or checkTasks for one day: YYYY-MM-DD, or YYYY-MM-DDTHH:MM when a time is given, local time. Empty if none.",
                      DynamicGenerationSchema(type: String.self, guides: [])),
                 prop("scope", "checkTasks: which tasks they asked about. notAsked for other kinds.",
                      DynamicGenerationSchema(name: "TaskScope", description: nil, anyOf: scopes)),
@@ -106,6 +109,7 @@ struct KayaIntent {
     var kind: String
     var confidence: Int
     var title: String
+    var place: String
     var date: String
     var scope: String
 }
@@ -121,6 +125,7 @@ enum OnDeviceIntents {
             let intent = KayaIntent(kind: try c.value(String.self, forProperty: "kind"),
                                     confidence: try c.value(Int.self, forProperty: "confidence"),
                                     title: try c.value(String.self, forProperty: "title"),
+                                    place: try c.value(String.self, forProperty: "place"),
                                     date: try c.value(String.self, forProperty: "date"),
                                     scope: try c.value(String.self, forProperty: "scope"))
             return map(intent, said: said)
@@ -157,6 +162,10 @@ enum OnDeviceIntents {
             }
         case "completeTask":
             return title.isEmpty ? nil : .complete(title)
+        case "checkWeather":
+            if date.isEmpty { return .weather(day: nil, place: i.place) }
+            guard let d = KayaActions.parseDue(date)?.date else { return nil }
+            return .weather(day: Calendar.current.startOfDay(for: d), place: i.place)
         case "quickAnswer":
             return .quickAnswer
         default:
@@ -204,11 +213,13 @@ enum OnDeviceIntents {
         - addTask: they plainly ask to add, create or set one task or reminder ("remind me to call mom at 5", "add buy milk to my list").
         - checkTasks: they ask what tasks or reminders they have ("what's on today?", "anything overdue?", "what do I have Friday?").
         - completeTask: they say a task is done or ask to tick it off ("mark call mom as done", "I finished the report").
+        - checkWeather: they ask about the weather, temperature, rain, snow, wind, or whether they need an umbrella, \
+        coat or jacket, now or on a day in the next two weeks. Put the day in date (empty for now or today) and a named city in place.
         - quickAnswer: a simple, self-contained question or remark you could answer well in one or two sentences from \
         general knowledge: greetings and small talk ("how are you?", "tell me a joke"), the date or time, simple math or \
         unit conversions, word meanings and spellings, and well-known facts ("what's the capital of Peru?").
-        - other: everything else. That includes anything needing live or recent information (news, prices, scores, \
-        weather), advice or planning ("what should I do first?"), questions about meetings or the calendar, anything \
+        - other: everything else. That includes anything needing live or recent information (news, prices, scores), \
+        advice or planning ("what should I do first?"), questions about meetings or the calendar, anything \
         about the user's own life, files or apps, editing, moving, renaming or deleting tasks, anything that refers back \
         to earlier conversation ("and tomorrow?", "why?"), long or multi-step questions, several requests at once, and anything unclear.
         If you are unsure, choose other with low confidence.
@@ -294,6 +305,9 @@ final class LocalAssistant {
             return await findToComplete(query, store: store)
         case .quickAnswer:
             guard let text = await LocalIntents.quickAnswer(said) else { return nil }
+            return (text, false)
+        case .weather(let day, let place):
+            guard let text = await Weather.answer(day: day, place: place) else { return nil }
             return (text, false)
         }
     }

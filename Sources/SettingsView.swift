@@ -23,6 +23,7 @@ struct SettingsView: View {
     @AppStorage("voiceSpeak") private var voiceSpeak = true
     @AppStorage("hermesSession") private var hermesSession = "Kaya"
     @AppStorage("voiceID") private var voiceID = KokoroVoices.defaultID
+    @AppStorage("weatherCity") private var weatherCity = "Toronto"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -39,6 +40,7 @@ struct SettingsView: View {
             card("TickTick", icon: "checklist") { ticktick }
             card("Calendar", icon: "calendar") { calendar }
             card("Voice & Hermes", icon: "waveform") { voiceCard }
+            card("Weather", icon: "cloud.sun") { weatherCard }
             card("Behaviour", icon: "sparkles") { behaviour }
         }
         .padding(22)
@@ -224,6 +226,20 @@ struct SettingsView: View {
                 Spacer()
             }
             .font(.system(size: 12.5))
+        }
+    }
+
+    @ViewBuilder private var weatherCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Home city")
+                TextField("Toronto", text: $weatherCity).textFieldStyle(.roundedBorder).frame(width: 180)
+                    .onSubmit { Task { await store.refresh() } }
+                Spacer()
+            }
+            .font(.system(size: 12.5))
+            Text("Ask Kaya about the weather any time; the morning briefing includes it too. °C and km/h. Weather data by Open-Meteo.com.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

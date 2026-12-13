@@ -52,6 +52,7 @@ final class BriefingStore: ObservableObject {
     @Published var bubbleVisible = false
     @Published var hopStart: Double = -100
     @Published var chatMode = false          // bubble shows the Hermes chat instead of the briefing
+    @Published var weatherLine: String?       // "Outside it's 2° and cloudy…", from Open-Meteo
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
@@ -134,6 +135,12 @@ final class BriefingStore: ObservableObject {
     }
 
     var speech: String {
+        let base = briefingSpeech
+        guard let w = weatherLine, ttConnected || !events.isEmpty, lastUpdated != nil else { return base }
+        return base + " " + w
+    }
+
+    private var briefingSpeech: String {
         if isLoading && lastUpdated == nil { return "Hang on, sniffing through your day…" }
         if !ttConnected && events.isEmpty {
             return "Hi, I'm Kaya! Connect TickTick and I'll keep watch over your tasks every morning."
@@ -167,6 +174,8 @@ final class BriefingStore: ObservableObject {
         isLoading = true
         errorText = nil
         defer { isLoading = false; lastUpdated = Date() }
+
+        Task { weatherLine = await Weather.briefingLine() }
 
         if UserDefaults.standard.bool(forKey: "useCalendar") {
             if calendar.undecided { _ = await calendar.requestAccess() }

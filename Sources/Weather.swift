@@ -1,0 +1,165 @@
+import Foundation
+
+/// Live weather from Open-Meteo (free for personal use, no key; data CC BY 4.0, "Weather data by Open-Meteo.com").
+/// Celsius and km/h. The home city is set in Settings ("weatherCity", Toronto by default).
+enum Weather {
+    struct Place: Codable { let name: String; let latitude: Double; let longitude: Double }
+
+    struct Day { let date: Date; let code: Int; let high: Double; let low: Double; let rainChance: Int? }
+    struct Forecast {
+        let place: Place
+        let temp: Double, feelsLike: Double, code: Int, wind: Double
+        let days: [Day]
+    }
+
+    static var homeCity: String {
+        let s = UserDefaults.standard.string(forKey: "weatherCity")?.trimmingCharacters(in: .whitespaces) ?? ""
+        return s.isEmpty ? "Toronto" : s
+    }
+
+    enum Failure: Error { case notFound, http }
+
+    // MARK: answers
+
+    /// Kaya's answer to a weather question, or nil if the forecast couldn't be fetched (then Hermes takes it).
+    static func answer(day: Date?, place: String?) async -> String? {
+        let name = place?.trimmingCharacters(in: .whitespaces).isEmpty == false ? place! : homeCity
+        guard let f = try? await forecast(for: name) else { return nil }
+        let cal = Calendar.current
+        let city = f.place.name
+        if let day, !cal.isDateInToday(day) {
+            guard let d = f.days.first(where: { cal.isDate($0.date, inSameDayAs: day) }) else {
+                return "I can only see about two weeks ahead, so I don't know the weather for then yet."
+            }
+            let label = cal.isDateInTomorrow(day) ? "Tomorrow" : day.formatted(.dateTime.weekday(.wide))
+            return "\(label) in \(city): \(describe(d.code)), high of \(deg(d.high)) and low of \(deg(d.low))\(chance(d))."
+        }
+        var s = "Right now it's \(deg(f.temp)) and \(describe(f.code)) in \(city)"
+        if abs(f.feelsLike - f.temp) >= 3 { s += ", feels like \(deg(f.feelsLike))" }
+        s += "."
+        if let t = f.days.first(where: { cal.isDateInToday($0.date) }) {
+            s += " Today's high is \(deg(t.high)) and the low \(deg(t.low))\(chance(t))."
+        }
+        if f.wind >= 30 { s += " It's windy, around \(Int(f.wind.rounded())) km/h." }
+        return s
+    }
+
+    /// One short line for the morning briefing, or nil.
+    static func briefingLine() async -> String? {
+        guard let f = try? await forecast(for: homeCity),
+              let t = f.days.first(where: { Calendar.current.isDateInToday($0.date) }) else { return nil }
+        return "Outside it's \(deg(f.temp)) and \(describe(f.code)), with a high of \(deg(t.high))\(chance(t))."
+    }
+
+    private static func deg(_ v: Double) -> String { "\(Int(v.rounded()))°" }
+
+    private static func chance(_ d: Day) -> String {
+        guard let p = d.rainChance, p >= 20 else { return "" }
+        let what = (71...86).contains(d.code) ? "snow" : "rain"
+        return ", \(p)% chance of \(what)"
+    }
+
+    /// WMO weather codes, as Open-Meteo returns them.
+    static func describe(_ code: Int) -> String {
+        switch code {
+        case 0: return "clear"
+        case 1: return "mostly clear"
+        case 2: return "partly cloudy"
+        case 3: return "cloudy"
+        case 45, 48: return "foggy"
+        case 51, 53, 55: return "drizzly"
+        case 56, 57: return "freezing drizzle"
+        case 61: return "light rain"
+        case 63: return "rainy"
+        case 65: return "heavy rain"
+        case 66, 67: return "freezing rain"
+        case 71: return "light snow"
+        case 73: return "snowy"
+        case 75: return "heavy snow"
+        case 77: return "snow grains"
+        case 80, 81, 82: return "rain showers"
+        case 85, 86: return "snow showers"
+        case 95: return "thunderstorms"
+        case 96, 99: return "thunderstorms with hail"
+        default: return "mixed weather"
+        }
+    }
+
+    // MARK: fetching
+
+    private static var placeCache: [String: Place] = [:]
+    private static var forecastCache: [String: (at: Date, f: Forecast)] = [:]
+    private static let lock = NSLock()
+
+    static func forecast(for name: String) async throws -> Forecast {
+        let key = name.lowercased()
+        lock.lock(); let cached = forecastCache[key]; lock.unlock()
+        if let cached, Date().timeIntervalSince(cached.at) < 600 { return cached.f }
+        let place = try await geocode(name)
+        let f = try await fetch(place)
+        lock.lock(); forecastCache[key] = (Date(), f); lock.unlock()
+        return f
+    }
+
+    private static func geocode(_ name: String) async throws -> Place {
+        let key = name.lowercased()
+        lock.lock(); let cached = placeCache[key]; lock.unlock()
+        if let cached { return cached }
+        var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
+        c.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "count", value: "1"),
+                        URLQueryItem(name: "language", value: "en"), URLQueryItem(name: "format", value: "json")]
+        struct R: Decodable { struct P: Decodable { let name: String; let latitude: Double; let longitude: Double }; let results: [P]? }
+        let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
+        guard let p = r.results?.first else { throw Failure.notFound }
+        let place = Place(name: p.name, latitude: p.latitude, longitude: p.longitude)
+        lock.lock(); placeCache[key] = place; lock.unlock()
+        return place
+    }
+
+    private static func fetch(_ p: Place) async throws -> Forecast {
+        var c = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
+        c.queryItems = [
+            URLQueryItem(name: "latitude", value: String(p.latitude)),
+            URLQueryItem(name: "longitude", value: String(p.longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m"),
+            URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"),
+            URLQueryItem(name: "timezone", value: "auto"),
+            URLQueryItem(name: "forecast_days", value: "16"),
+        ]
+        struct R: Decodable {
+            struct Cur: Decodable {
+                let temperature_2m: Double; let apparent_temperature: Double
+                let weather_code: Int; let wind_speed_10m: Double
+            }
+            struct Daily: Decodable {
+                let time: [String]; let weather_code: [Int]
+                let temperature_2m_max: [Double]; let temperature_2m_min: [Double]
+                let precipitation_probability_max: [Int?]?
+            }
+            let current: Cur; let daily: Daily
+        }
+        let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .current
+        df.dateFormat = "yyyy-MM-dd"
+        let d = r.daily
+        let n = min(d.time.count, d.weather_code.count, d.temperature_2m_max.count, d.temperature_2m_min.count)
+        let days: [Day] = (0..<n).compactMap { i in
+            guard let date = df.date(from: d.time[i]) else { return nil }
+            let rain = d.precipitation_probability_max.flatMap { i < $0.count ? $0[i] : nil }
+            return Day(date: date, code: d.weather_code[i], high: d.temperature_2m_max[i],
+                       low: d.temperature_2m_min[i], rainChance: rain)
+        }
+        return Forecast(place: p, temp: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,
+                        code: r.current.weather_code, wind: r.current.wind_speed_10m, days: days)
+    }
+
+    private static func get(_ url: URL) async throws -> Data {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.http }
+        return data
+    }
+}
