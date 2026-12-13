@@ -45,10 +45,11 @@ A timed task gets a TickTick reminder at its due time, and an all-day one at 9am
 If the add fails, or Hermes answers without asking Kaya to add anything, Kaya says so in red in the chat.
 
 ### Simple requests stay on your Mac
-On macOS 26 or later with Apple Intelligence on, Kaya uses Apple's on-device model (Foundation Models) to handle three kinds of request herself, without Hermes:
+On macOS 26 or later with Apple Intelligence on, Kaya uses Apple's on-device model (Foundation Models) to handle simple requests herself, without Hermes:
 - **Add:** "remind me to call mom tomorrow at 5" adds it straight to TickTick.
 - **Check:** "what's on today?", "anything overdue?", "what do I have Friday?", "what's in my inbox?" reads TickTick (undated tasks included).
 - **Complete:** "mark call mom as done" finds the task and asks "Mark *Call mom* as done?" first. If a few tasks fit, she lists them and asks which one.
+- **Quick questions:** small talk, the date or time, simple math and conversions, word meanings and well-known facts are answered by Apple's model in Kaya's voice. If it isn't confident, or the question needs live information, it goes to Hermes.
 
 Anything else, anything the model isn't sure about, and every Mac without Apple Intelligence goes to Hermes as before.
 These turns don't appear in Hermes's conversation memory.

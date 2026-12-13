@@ -8,12 +8,13 @@ enum LocalRequest {
     case add(KayaActions.AddTask)
     case check(CheckScope, day: Date?)
     case complete(String)            // words that name the task
+    case quickAnswer                 // a simple question Apple's model can answer itself
 }
 
 enum CheckScope { case today, overdue, tomorrow, week, day, undated, all }
 
-/// Uses Apple's on-device model (Foundation Models, macOS 26+) to spot the three simple requests:
-/// add a task or reminder, check tasks, complete a task. Anything else, anything the model isn't
+/// Uses Apple's on-device model (Foundation Models, macOS 26+) to spot simple requests:
+/// add a task or reminder, check tasks, complete a task, or a quick question it can answer itself. Anything else, anything the model isn't
 /// sure about, and every Mac without Apple Intelligence returns nil, which means "ask Hermes".
 enum LocalIntents {
     static let minConfidence = 70
@@ -37,14 +38,28 @@ enum LocalIntents {
         return nil
     }
 
+    /// A short answer from Apple's model, in Kaya's voice. Nil when it isn't sure (then Hermes answers).
+    static func quickAnswer(_ said: String) async -> String? {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
+            return await withTimeout(12) { await OnDeviceIntents.answer(said) }
+        }
+        #endif
+        return nil
+    }
+
+    /// Returns `op`'s result, or nil after `seconds`, whichever comes first. It doesn't wait for a cancelled
+    /// model call to wind down (a task group would), so a stalled model can't hold up the Hermes fallback.
     private static func withTimeout<T: Sendable>(_ seconds: Double,
                                                  _ op: @escaping @Sendable () async -> T?) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await op() }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)); return nil }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        await withCheckedContinuation { (cont: CheckedContinuation<T?, Never>) in
+            let gate = ResumeOnce(cont)
+            let work = Task { gate.resume(await op()) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                work.cancel()
+                gate.resume(nil)
+            }
         }
     }
 
@@ -61,7 +76,7 @@ enum LocalIntents {
 // because those macros need a compiler plugin that only ships with full Xcode, not the Command Line Tools.
 @available(macOS 26.0, *)
 enum IntentSchema {
-    static let kinds = ["addTask", "checkTasks", "completeTask", "other"]
+    static let kinds = ["addTask", "checkTasks", "completeTask", "quickAnswer", "other"]
     static let scopes = ["today", "overdue", "tomorrow", "thisWeek", "oneDay", "noDate", "all", "notAsked"]
 
     static func make() throws -> GenerationSchema {
@@ -71,7 +86,7 @@ enum IntentSchema {
         let root = DynamicGenerationSchema(
             name: "KayaIntent", description: "What the user wants Kaya to do",
             properties: [
-                prop("kind", "addTask, checkTasks, completeTask, or other for anything else",
+                prop("kind", "addTask, checkTasks, completeTask, quickAnswer, or other for anything else",
                      DynamicGenerationSchema(name: "IntentKind", description: nil, anyOf: kinds)),
                 prop("confidence", "How sure you are about kind, from 0 to 100",
                      DynamicGenerationSchema(type: Int.self, guides: [.range(0...100)])),
@@ -142,7 +157,30 @@ enum OnDeviceIntents {
             }
         case "completeTask":
             return title.isEmpty ? nil : .complete(title)
+        case "quickAnswer":
+            return .quickAnswer
         default:
+            return nil
+        }
+    }
+
+    /// Answers a simple question in Kaya's voice, or returns nil if the model says it isn't sure.
+    static func answer(_ said: String) async -> String? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "EEEE, MMMM d, yyyy 'at' h:mm a"
+        let session = LanguageModelSession(instructions: """
+        You are Kaya, a cheerful little fox who lives on the user's Mac desktop and helps them stay organised. \
+        Answer in one to three short, warm sentences of plain text that also sound natural read aloud: \
+        no markdown, lists, emoji or URLs. It is now \(f.string(from: Date())), time zone \(TimeZone.current.identifier). \
+        If you aren't confident the answer is correct, or it needs live information, reply with exactly: HANDOFF
+        """)
+        do {
+            let r = try await session.respond(to: said)
+            let text = r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty || text.uppercased().contains("HANDOFF") { return nil }
+            return Hermes.plain(text)
+        } catch {
             return nil
         }
     }
@@ -166,8 +204,13 @@ enum OnDeviceIntents {
         - addTask: they plainly ask to add, create or set one task or reminder ("remind me to call mom at 5", "add buy milk to my list").
         - checkTasks: they ask what tasks or reminders they have ("what's on today?", "anything overdue?", "what do I have Friday?").
         - completeTask: they say a task is done or ask to tick it off ("mark call mom as done", "I finished the report").
-        - other: everything else. That includes advice or planning ("what should I do first?"), chat, questions about \
-        meetings or the calendar only, editing, moving, renaming or deleting tasks, several requests at once, and anything unclear.
+        - quickAnswer: a simple, self-contained question or remark you could answer well in one or two sentences from \
+        general knowledge: greetings and small talk ("how are you?", "tell me a joke"), the date or time, simple math or \
+        unit conversions, word meanings and spellings, and well-known facts ("what's the capital of Peru?").
+        - other: everything else. That includes anything needing live or recent information (news, prices, scores, \
+        weather), advice or planning ("what should I do first?"), questions about meetings or the calendar, anything \
+        about the user's own life, files or apps, editing, moving, renaming or deleting tasks, anything that refers back \
+        to earlier conversation ("and tomorrow?", "why?"), long or multi-step questions, several requests at once, and anything unclear.
         If you are unsure, choose other with low confidence.
 
         date: write dates from the list above. For times use 24-hour HH:MM: "at 5" means 17:00 unless they say am; \
@@ -181,6 +224,17 @@ enum OnDeviceIntents {
 }
 
 #endif
+
+/// Resumes a continuation exactly once, from whichever caller gets there first.
+private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<T?, Never>?
+    init(_ cont: CheckedContinuation<T?, Never>) { self.cont = cont }
+    func resume(_ value: T?) {
+        lock.lock(); let c = cont; cont = nil; lock.unlock()
+        c?.resume(returning: value)
+    }
+}
 
 /// Finds the open task(s) a few spoken words refer to.
 enum TaskMatcher {
@@ -238,6 +292,9 @@ final class LocalAssistant {
             return await check(scope, day: day, store: store)
         case .complete(let query):
             return await findToComplete(query, store: store)
+        case .quickAnswer:
+            guard let text = await LocalIntents.quickAnswer(said) else { return nil }
+            return (text, false)
         }
     }
 
