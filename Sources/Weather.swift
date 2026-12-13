@@ -91,19 +91,33 @@ enum Weather {
     private static var forecastCache: [String: (at: Date, f: Forecast)] = [:]
     private static let lock = NSLock()
 
+    // Synchronous helpers: NSLock can't be used directly in async functions.
+    private static func cachedForecast(_ key: String) -> (at: Date, f: Forecast)? {
+        lock.lock(); defer { lock.unlock() }; return forecastCache[key]
+    }
+    private static func store(_ f: Forecast, _ key: String) {
+        lock.lock(); defer { lock.unlock() }; forecastCache[key] = (Date(), f)
+    }
+    private static func cachedPlace(_ key: String) -> Place? {
+        lock.lock(); defer { lock.unlock() }; return placeCache[key]
+    }
+    private static func store(_ p: Place, _ key: String) {
+        lock.lock(); defer { lock.unlock() }; placeCache[key] = p
+    }
+
     static func forecast(for name: String) async throws -> Forecast {
         let key = name.lowercased()
-        lock.lock(); let cached = forecastCache[key]; lock.unlock()
+        let cached = cachedForecast(key)
         if let cached, Date().timeIntervalSince(cached.at) < 600 { return cached.f }
         let place = try await geocode(name)
         let f = try await fetch(place)
-        lock.lock(); forecastCache[key] = (Date(), f); lock.unlock()
+        store(f, key)
         return f
     }
 
     private static func geocode(_ name: String) async throws -> Place {
         let key = name.lowercased()
-        lock.lock(); let cached = placeCache[key]; lock.unlock()
+        let cached = cachedPlace(key)
         if let cached { return cached }
         var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
         c.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "count", value: "1"),
@@ -112,7 +126,7 @@ enum Weather {
         let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
         guard let p = r.results?.first else { throw Failure.notFound }
         let place = Place(name: p.name, latitude: p.latitude, longitude: p.longitude)
-        lock.lock(); placeCache[key] = place; lock.unlock()
+        store(place, key)
         return place
     }
 
