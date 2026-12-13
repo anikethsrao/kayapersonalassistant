@@ -114,7 +114,9 @@ enum Weather {
     static func forecast(for name: String) async throws -> Forecast {
         let key = name.lowercased()
         let cached = cachedForecast(key)
-        if let cached, Date().timeIntervalSince(cached.at) < 600 { return cached.f }
+        // Reuse for 10 minutes, but never across midnight (days[0] must still be today).
+        if let cached, Date().timeIntervalSince(cached.at) < 600,
+           Calendar.current.isDate(cached.at, inSameDayAs: Date()) { return cached.f }
         let place = try await geocode(name)
         let f = try await fetch(place)
         store(f, key)

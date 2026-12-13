@@ -56,6 +56,7 @@ final class BriefingStore: ObservableObject {
     private var weatherGen = 0
     private var weatherCity = ""
     private var weatherAt = Date.distantPast
+    private var weatherTask: Task<Void, Never>?
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
@@ -141,6 +142,7 @@ final class BriefingStore: ObservableObject {
         let base = briefingSpeech
         // Never speak a line fetched for a different home city than the one set now.
         guard let w = weatherLine, weatherCity == Weather.homeCity,
+              Date().timeIntervalSince(weatherAt) < 3 * 3600,
               ttConnected || !events.isEmpty, lastUpdated != nil else { return base }
         return base + " " + w
     }
@@ -184,7 +186,8 @@ final class BriefingStore: ObservableObject {
         weatherGen += 1
         let gen = weatherGen, city = Weather.homeCity
         if city != weatherCity { weatherLine = nil; weatherCity = city }
-        Task {
+        weatherTask?.cancel()
+        weatherTask = Task {
             let line = await Weather.briefingLine()
             guard gen == weatherGen else { return }
             if let line {
