@@ -1,24 +1,38 @@
 import Foundation
 
-/// Hermes can't reach TickTick itself (Kaya holds the key), so when you ask Kaya to add a task or
-/// reminder, Hermes writes a one-line action into its reply and Kaya does the adding:
-///   KAYA_ADD_TASK {"title": "Call the dentist", "due": "2026-12-08T15:00", "allDay": false}
+/// Hermes can't reach the user's task app itself (Kaya holds the TickTick key or the Reminders access),
+/// so when you ask Kaya to add a task or reminder, Hermes writes a one-line action into its reply and Kaya does the adding:
+///   KAYA_ADD_TASK {"title": "Call the dentist", "due": "2026-12-08T15:00", "allDay": false, "list": "Errands"}
 enum KayaActions {
     struct AddTask: Decodable, Equatable {
         let title: String
         let due: String?
         let allDay: Bool?
+        var list: String? = nil      // a list the user named ("add milk to my Groceries list")
     }
 
-    static let instructions = """
-    Kaya can add tasks and reminders to the user's TickTick. You can't add them yourself, and no other tool \
+    static func instructions(app: String) -> String { """
+    Kaya can add tasks and reminders to the user's \(app). You can't add them yourself, and no other tool \
     or app should be used for this. When the user asks you to add a task, to-do or reminder (for example \
     "remind me to…" or "add … to my list"), put one line per task anywhere in your reply, exactly like: \
     KAYA_ADD_TASK {"title": "Call the dentist", "due": "YYYY-MM-DDTHH:MM", "allDay": false} \
     Use the user's local time. For a day with no time, use "due": "YYYY-MM-DD" and "allDay": true. \
-    Leave out "due" if they gave no date. Kaya removes that line before showing or speaking your reply, \
+    Leave out "due" if they gave no date. If they name a list ("add milk to my Groceries list"), \
+    add "list": "Groceries"; otherwise leave "list" out. Kaya removes that line before showing or speaking your reply, \
     so also say in plain words what you're adding. Never claim you added something without that line.
-    """
+    """ }
+
+    /// The list named in a request like "add milk to my groceries list", if any.
+    static func listName(in said: String) -> String? {
+        let ns = said as NSString
+        guard let m = listPattern.firstMatch(in: said, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let name = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        let generic: Set<String> = ["", "to-do", "todo", "to do", "task", "tasks", "reminder", "reminders", "ticktick"]
+        return generic.contains(name.lowercased()) ? nil : name
+    }
+    private static let listPattern = try! NSRegularExpression(
+        pattern: "\\b(?:to|on|onto|in|into)\\s+(?:my|the)\\s+([\\p{L}\\p{N}'&\\- ]{1,30}?)\\s+list\\b",
+        options: [.caseInsensitive])
 
     private static let pattern = try! NSRegularExpression(pattern: "`*KAYA_ADD_TASK`*\\s*(\\{[^\\n]*?\\})`*")
 

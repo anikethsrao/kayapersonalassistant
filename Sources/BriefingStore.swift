@@ -48,20 +48,98 @@ final class BriefingStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorText: String?
     @Published var lastUpdated: Date?
+    /// True when the chosen task app (TickTick or Apple Reminders) is connected and Kaya can use it.
     @Published var ttConnected: Bool
+    /// Where tasks live. Nil until the user picks one in Settings.
+    @Published private(set) var backend: TaskBackend?
     @Published var bubbleVisible = false
     @Published var hopStart: Double = -100
     @Published var chatMode = false          // bubble shows the Hermes chat instead of the briefing
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
+    let reminders = RemindersClient()
     let calendar = CalendarSource()
     var isMock = false
 
     init() {
         // Preview/icon renders must never touch the Keychain (each build would trigger a macOS prompt).
         let rendering = CommandLine.arguments.contains { $0.hasPrefix("--render") }
-        ttConnected = rendering ? false : ticktick.isConnected
+        if rendering {
+            backend = nil
+            ttConnected = false
+        } else {
+            // Installs from before the choice existed were TickTick-only: keep them on TickTick.
+            if TaskBackend.chosen == nil, ticktick.isConnected { TaskBackend.chosen = .ticktick }
+            backend = TaskBackend.chosen
+            ttConnected = false
+            ttConnected = backendReady
+        }
+    }
+
+    // MARK: task app (TickTick or Apple Reminders)
+
+    /// "TickTick" or "Reminders", for messages.
+    var taskAppName: String { backend?.appName ?? "your task app" }
+
+    private var backendReady: Bool {
+        switch backend {
+        case .ticktick: return ticktick.isConnected
+        case .reminders: return reminders.hasAccess
+        case nil: return false
+        }
+    }
+
+    /// What to tell the user when the task app can't be used yet.
+    var notConnectedText: String {
+        switch backend {
+        case nil: return "Pick TickTick or Apple Reminders in Settings first."
+        case .ticktick: return "TickTick isn't connected yet. Open Settings to connect it."
+        case .reminders: return RemindersError.noAccess.errorDescription!
+        }
+    }
+
+    func setBackend(_ b: TaskBackend) {
+        guard b != backend else { return }
+        TaskBackend.chosen = b
+        backend = b
+        overdue = []; dueToday = []; upcoming = []; completed = []
+        errorText = nil
+        ttConnected = backendReady
+        Task {
+            if b == .reminders, reminders.undecided { _ = await reminders.requestAccess() }
+            await refresh()
+        }
+    }
+
+    /// Open tasks from the chosen app. Only dated ones unless `includeUndated`.
+    func fetchOpenTasks(includeUndated: Bool = false) async throws -> [KTask] {
+        switch backend {
+        case .ticktick: return try await ticktick.fetchTasks(includeUndated: includeUndated)
+        case .reminders: return try await reminders.fetchTasks(includeUndated: includeUndated)
+        case nil: throw RemindersError.noAccess
+        }
+    }
+
+    /// Called when the task app refuses Kaya: TickTick's key stopped working, or Reminders access was taken away.
+    /// Returns the line to show.
+    @discardableResult
+    func lostAccess() -> String {
+        if backend == .ticktick {
+            disconnect()
+            errorText = "TickTick needs reconnecting. Open Settings to sign in again."
+        } else {
+            ttConnected = false
+            overdue = []; dueToday = []; upcoming = []
+            errorText = RemindersError.noAccess.errorDescription
+        }
+        return errorText!
+    }
+
+    static func isAccessError(_ e: Error) -> Bool {
+        if case TickTickError.unauthorized = e { return true }
+        if case RemindersError.noAccess = e { return true }
+        return false
     }
 
     // MARK: derived
@@ -90,7 +168,10 @@ final class BriefingStore: ObservableObject {
     var upcomingSpeech: String {
         let n = openUpcoming.count
         let span = lookaheadDays == 7 ? "this week" : "in the next \(lookaheadDays) days"
-        if !ttConnected { return "Connect TickTick and I'll show you what's coming up." }
+        if !ttConnected {
+            return backend == nil ? "Pick TickTick or Apple Reminders in Settings and I'll show you what's coming up."
+                                  : "Connect \(taskAppName) and I'll show you what's coming up."
+        }
         if n == 0 { return upcoming.isEmpty ? "Nothing scheduled \(span). Wide open runway." : "You've cleared everything coming up. Show-off." }
         var s = "\(Fmt.plural(n, "task")) coming up \(span)."
         let open = upcomingByDay.map { ($0.day, $0.tasks.filter { !completed.contains($0.id) }.count) }
@@ -136,7 +217,9 @@ final class BriefingStore: ObservableObject {
     var speech: String {
         if isLoading && lastUpdated == nil { return "Hang on, sniffing through your day…" }
         if !ttConnected && events.isEmpty {
-            return "Hi, I'm Kaya! Connect TickTick and I'll keep watch over your tasks every morning."
+            return backend == nil
+                ? "Hi, I'm Kaya! Tell me where your tasks live, TickTick or Apple Reminders, and I'll keep watch over them every morning."
+                : "Hi, I'm Kaya! Connect \(taskAppName) and I'll keep watch over your tasks every morning."
         }
         let od = openOverdue.count, td = openToday.count, ev = upcomingEvents.count
         if od == 0 && td == 0 && ev == 0 {
@@ -175,22 +258,25 @@ final class BriefingStore: ObservableObject {
             events = []
         }
 
-        ttConnected = ticktick.isConnected
-        guard ttConnected else { overdue = []; dueToday = []; upcoming = []; return }
+        if backend == .reminders, reminders.undecided { _ = await reminders.requestAccess() }
+        ttConnected = backendReady
+        guard ttConnected else {
+            overdue = []; dueToday = []; upcoming = []
+            if backend == .reminders, reminders.denied { errorText = RemindersError.noAccess.errorDescription }
+            return
+        }
 
         for attempt in 0...retries {
             do {
-                classify(try await ticktick.fetchTasks())
+                classify(try await fetchOpenTasks())
                 completed = []
                 return
-            } catch TickTickError.unauthorized {
-                ticktick.disconnect()
-                ttConnected = false
-                errorText = "TickTick needs reconnecting. Open Settings to sign in again."
+            } catch where Self.isAccessError(error) {
+                lostAccess()
                 return
             } catch {
                 if attempt == retries {
-                    errorText = "Couldn't reach TickTick. I'll try again shortly."
+                    errorText = "Couldn't reach \(taskAppName). I'll try again shortly."
                 } else {
                     // Network is often still waking up right after login/unlock
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -230,7 +316,11 @@ final class BriefingStore: ObservableObject {
         completed.insert(task.id)
         if isMock { if remainingCount == 0 { hop() }; return }
         do {
-            try await ticktick.complete(task)
+            switch backend {
+            case .ticktick: try await ticktick.complete(task)
+            case .reminders: try reminders.complete(task)
+            case nil: throw RemindersError.noAccess
+            }
             if remainingCount == 0 { hop() }
         } catch {
             completed.remove(task.id)
@@ -242,25 +332,34 @@ final class BriefingStore: ObservableObject {
     func addTasks(_ adds: [KayaActions.AddTask]) async -> String? {
         guard !adds.isEmpty else { return nil }
         if isMock { return nil }
-        guard ttConnected, ticktick.isConnected else {
-            return "I couldn't add that: TickTick isn't connected. Open Settings to connect it."
+        guard let backend, ttConnected, backendReady else {
+            return "I couldn't add that. " + notConnectedText
         }
         var failed: [String] = []
+        var notes: [String] = []
         for a in adds {
             let due = KayaActions.parseDue(a.due)
+            let allDay = a.allDay ?? due?.allDay ?? false
             do {
-                try await ticktick.createTask(title: a.title, due: due?.date,
-                                              isAllDay: a.allDay ?? due?.allDay ?? false)
-            } catch TickTickError.unauthorized {
-                disconnect()
-                errorText = "TickTick needs reconnecting. Open Settings to sign in again."
-                return "I couldn't add that: TickTick needs reconnecting. Open Settings to sign in again."
+                switch backend {
+                case .ticktick:
+                    try await ticktick.createTask(title: a.title, due: due?.date, isAllDay: allDay)
+                case .reminders:
+                    let target = reminders.targetList(named: a.list)
+                    let used = try reminders.createTask(title: a.title, due: due?.date, isAllDay: allDay, list: target.list)
+                    if let missing = target.missing {
+                        notes.append("I couldn't find a list called “\(missing)”, so “\(a.title)” went to \(used).")
+                    }
+                }
+            } catch where Self.isAccessError(error) {
+                return "I couldn't add that. " + lostAccess()
             } catch {
                 failed.append("“\(a.title)” (\(error.localizedDescription))")
             }
         }
         await refresh()
-        return failed.isEmpty ? nil : "I couldn't add " + failed.joined(separator: ", ") + " to TickTick."
+        if !failed.isEmpty { notes.append("I couldn't add " + failed.joined(separator: ", ") + " to \(backend.appName).") }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     func disconnect() {

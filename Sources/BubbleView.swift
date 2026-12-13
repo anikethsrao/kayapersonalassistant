@@ -170,7 +170,8 @@ struct BubbleView: View {
             Image(systemName: "link")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(K.fur)
-            Text("TickTick isn't connected yet.")
+            Text(store.backend == nil ? "Pick TickTick or Apple Reminders for your tasks."
+                                      : "\(store.taskAppName) isn't connected yet.")
                 .font(.system(size: 12.5, weight: .medium, design: .rounded))
                 .foregroundColor(K.ink)
             Spacer()
@@ -184,7 +185,7 @@ struct BubbleView: View {
     private var footer: some View {
         HStack {
             Button(action: actions.openTickTick) {
-                Label("Open TickTick", systemImage: "arrow.up.right")
+                Label("Open \(store.backend == .reminders ? "Reminders" : "TickTick")", systemImage: "arrow.up.right")
                     .labelStyle(TrailingIconLabel())
             }
             .buttonStyle(InkButtonStyle(filled: false))
@@ -293,7 +294,7 @@ struct TaskRow: View {
             .buttonStyle(.plain)
             .disabled(done)
             .onHover { hover = $0 }
-            .help("Mark done in TickTick")
+            .help("Mark done")
             .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 2) {

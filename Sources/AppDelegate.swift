@@ -377,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Talk to Kaya", #selector(menuTalk), "k")
         add("Refresh", #selector(menuRefresh), "r")
         add(petWindow.isVisible ? "Tuck Kaya Away" : "Bring Kaya Back", #selector(menuTogglePet))
-        add("Open TickTick", #selector(menuOpenTickTick))
+        add(store.backend == .reminders ? "Open Reminders" : "Open TickTick", #selector(menuOpenTickTick))
         m.addItem(.separator())
         add("Settings…", #selector(menuSettings), ",")
         add("Quit Kaya", #selector(menuQuit), "q")
@@ -420,7 +420,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
+    /// Opens whichever app holds the tasks (the name stayed from when TickTick was the only one).
     func openTickTick() {
+        if store.backend == .reminders { RemindersClient.openApp(); return }
         let ws = NSWorkspace.shared
         for id in ["com.TickTick.task.mac", "com.ticktick.task.mac"] {
             if let url = ws.urlForApplication(withBundleIdentifier: id) {
