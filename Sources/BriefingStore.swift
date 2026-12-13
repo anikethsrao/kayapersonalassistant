@@ -55,6 +55,7 @@ final class BriefingStore: ObservableObject {
     @Published var weatherLine: String?       // "Outside it's 2° and cloudy…", from Open-Meteo
     private var weatherGen = 0
     private var weatherCity = ""
+    private var weatherAt = Date.distantPast
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
@@ -138,7 +139,9 @@ final class BriefingStore: ObservableObject {
 
     var speech: String {
         let base = briefingSpeech
-        guard let w = weatherLine, ttConnected || !events.isEmpty, lastUpdated != nil else { return base }
+        // Never speak a line fetched for a different home city than the one set now.
+        guard let w = weatherLine, weatherCity == Weather.homeCity,
+              ttConnected || !events.isEmpty, lastUpdated != nil else { return base }
         return base + " " + w
     }
 
@@ -183,7 +186,12 @@ final class BriefingStore: ObservableObject {
         if city != weatherCity { weatherLine = nil; weatherCity = city }
         Task {
             let line = await Weather.briefingLine()
-            if gen == weatherGen { weatherLine = line }
+            guard gen == weatherGen else { return }
+            if let line {
+                weatherLine = line; weatherAt = Date()
+            } else if Date().timeIntervalSince(weatherAt) > 3 * 3600 {
+                weatherLine = nil       // a failed fetch keeps a recent forecast, but not a stale one
+            }
         }
 
         if UserDefaults.standard.bool(forKey: "useCalendar") {

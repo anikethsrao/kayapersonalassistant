@@ -51,7 +51,7 @@ enum LocalIntents {
 
     /// Returns `op`'s result, or nil after `seconds`, whichever comes first. It doesn't wait for a cancelled
     /// model call to wind down (a task group would), so a stalled model can't hold up the Hermes fallback.
-    private static func withTimeout<T: Sendable>(_ seconds: Double,
+    static func withTimeout<T: Sendable>(_ seconds: Double,
                                                  _ op: @escaping @Sendable () async -> T?) async -> T? {
         await withCheckedContinuation { (cont: CheckedContinuation<T?, Never>) in
             let gate = ResumeOnce(cont)
@@ -307,7 +307,8 @@ final class LocalAssistant {
             guard let text = await LocalIntents.quickAnswer(said) else { return nil }
             return (text, false)
         case .weather(let day, let place):
-            guard let text = await Weather.answer(day: day, place: place) else { return nil }
+            guard let text = await LocalIntents.withTimeout(12, { await Weather.answer(day: day, place: place) })
+            else { return nil }
             return (text, false)
         }
     }

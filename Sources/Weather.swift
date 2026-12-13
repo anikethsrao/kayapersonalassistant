@@ -29,11 +29,12 @@ enum Weather {
         let city = f.place.name
         if let day, !cal.isDateInToday(day) {
             if day < cal.startOfDay(for: Date()) { return "I can only look ahead, not up past weather." }
-            // Days are matched by calendar date ("2026-12-15"), the day the user named.
-            guard let d = f.days.first(where: { $0.key == dayKey(day) }) else {
+            // days[0] is the place's own today, so "N days ahead" is days[N], even in another time zone.
+            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: day).day ?? 0
+            guard ahead < f.days.count else {
                 return "I can only see about two weeks ahead, so I don't know the weather for then yet."
             }
-            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: day).day ?? 0
+            let d = f.days[ahead]
             let label = ahead == 1 ? "Tomorrow"
                 : ahead < 7 ? day.formatted(.dateTime.weekday(.wide))
                 : day.formatted(.dateTime.weekday(.wide).month(.wide).day())
@@ -54,14 +55,6 @@ enum Weather {
         guard let f = try? await forecast(for: homeCity),
               let t = f.days.first else { return nil }
         return "Outside it's \(deg(f.temp)) and \(describe(f.code)), with a high of \(deg(t.high))\(chance(t))."
-    }
-
-    private static func dayKey(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
     }
 
     private static func deg(_ v: Double) -> String { "\(Int(v.rounded()))°" }
