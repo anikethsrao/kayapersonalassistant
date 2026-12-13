@@ -203,7 +203,7 @@ enum OnDeviceIntents {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.dateFormat = "HH:mm"
-        let days = (1...7).compactMap { cal.date(byAdding: .day, value: $0, to: now) }.map { f.string(from: $0) }
+        let days = (1...14).compactMap { cal.date(byAdding: .day, value: $0, to: now) }.map { f.string(from: $0) }
         return """
         You sort requests for Kaya, a desktop assistant. The user's tasks and reminders live in TickTick; \
         "task", "reminder" and "to-do" mean the same thing.

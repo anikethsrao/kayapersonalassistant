@@ -5,7 +5,7 @@ import Foundation
 enum Weather {
     struct Place: Codable { let name: String; let latitude: Double; let longitude: Double }
 
-    struct Day { let date: Date; let code: Int; let high: Double; let low: Double; let rainChance: Int? }
+    struct Day { let key: String; let code: Int; let high: Double; let low: Double; let rainChance: Int? }
     struct Forecast {
         let place: Place
         let temp: Double, feelsLike: Double, code: Int, wind: Double
@@ -28,16 +28,21 @@ enum Weather {
         let cal = Calendar.current
         let city = f.place.name
         if let day, !cal.isDateInToday(day) {
-            guard let d = f.days.first(where: { cal.isDate($0.date, inSameDayAs: day) }) else {
+            if day < cal.startOfDay(for: Date()) { return "I can only look ahead, not up past weather." }
+            // Days are matched by calendar date ("2026-12-15"), the day the user named.
+            guard let d = f.days.first(where: { $0.key == dayKey(day) }) else {
                 return "I can only see about two weeks ahead, so I don't know the weather for then yet."
             }
-            let label = cal.isDateInTomorrow(day) ? "Tomorrow" : day.formatted(.dateTime.weekday(.wide))
+            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: day).day ?? 0
+            let label = ahead == 1 ? "Tomorrow"
+                : ahead < 7 ? day.formatted(.dateTime.weekday(.wide))
+                : day.formatted(.dateTime.weekday(.wide).month(.wide).day())
             return "\(label) in \(city): \(describe(d.code)), high of \(deg(d.high)) and low of \(deg(d.low))\(chance(d))."
         }
         var s = "Right now it's \(deg(f.temp)) and \(describe(f.code)) in \(city)"
         if abs(f.feelsLike - f.temp) >= 3 { s += ", feels like \(deg(f.feelsLike))" }
         s += "."
-        if let t = f.days.first(where: { cal.isDateInToday($0.date) }) {
+        if let t = f.days.first {              // the place's own today
             s += " Today's high is \(deg(t.high)) and the low \(deg(t.low))\(chance(t))."
         }
         if f.wind >= 30 { s += " It's windy, around \(Int(f.wind.rounded())) km/h." }
@@ -47,15 +52,23 @@ enum Weather {
     /// One short line for the morning briefing, or nil.
     static func briefingLine() async -> String? {
         guard let f = try? await forecast(for: homeCity),
-              let t = f.days.first(where: { Calendar.current.isDateInToday($0.date) }) else { return nil }
+              let t = f.days.first else { return nil }
         return "Outside it's \(deg(f.temp)) and \(describe(f.code)), with a high of \(deg(t.high))\(chance(t))."
+    }
+
+    private static func dayKey(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
     }
 
     private static func deg(_ v: Double) -> String { "\(Int(v.rounded()))°" }
 
     private static func chance(_ d: Day) -> String {
         guard let p = d.rainChance, p >= 20 else { return "" }
-        let what = (71...86).contains(d.code) ? "snow" : "rain"
+        let what = [71, 73, 75, 77, 85, 86].contains(d.code) ? "snow" : "rain"
         return ", \(p)% chance of \(what)"
     }
 
@@ -153,16 +166,11 @@ enum Weather {
             let current: Cur; let daily: Daily
         }
         let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.timeZone = .current
-        df.dateFormat = "yyyy-MM-dd"
         let d = r.daily
         let n = min(d.time.count, d.weather_code.count, d.temperature_2m_max.count, d.temperature_2m_min.count)
-        let days: [Day] = (0..<n).compactMap { i in
-            guard let date = df.date(from: d.time[i]) else { return nil }
+        let days: [Day] = (0..<n).map { i in
             let rain = d.precipitation_probability_max.flatMap { i < $0.count ? $0[i] : nil }
-            return Day(date: date, code: d.weather_code[i], high: d.temperature_2m_max[i],
+            return Day(key: d.time[i], code: d.weather_code[i], high: d.temperature_2m_max[i],
                        low: d.temperature_2m_min[i], rainChance: rain)
         }
         return Forecast(place: p, temp: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,

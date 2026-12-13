@@ -53,6 +53,8 @@ final class BriefingStore: ObservableObject {
     @Published var hopStart: Double = -100
     @Published var chatMode = false          // bubble shows the Hermes chat instead of the briefing
     @Published var weatherLine: String?       // "Outside it's 2° and cloudy…", from Open-Meteo
+    private var weatherGen = 0
+    private var weatherCity = ""
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
@@ -175,7 +177,14 @@ final class BriefingStore: ObservableObject {
         errorText = nil
         defer { isLoading = false; lastUpdated = Date() }
 
-        Task { weatherLine = await Weather.briefingLine() }
+        // Only the newest fetch may set the line, and a changed home city drops the old line at once.
+        weatherGen += 1
+        let gen = weatherGen, city = Weather.homeCity
+        if city != weatherCity { weatherLine = nil; weatherCity = city }
+        Task {
+            let line = await Weather.briefingLine()
+            if gen == weatherGen { weatherLine = line }
+        }
 
         if UserDefaults.standard.bool(forKey: "useCalendar") {
             if calendar.undecided { _ = await calendar.requestAccess() }
