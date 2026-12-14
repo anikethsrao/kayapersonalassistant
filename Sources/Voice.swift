@@ -411,13 +411,13 @@ final class VoiceController: NSObject, ObservableObject {
             if !adds.isEmpty {
                 if let store { problem = await store.addTasks(adds) }
                 else { problem = "I couldn't reach your task app to add that." }
-                if reply.isEmpty {
+                if reply.isEmpty && problem == nil {
                     reply = adds.count == 1 ? "Added “\(adds[0].title)” to \(app)." : "Added \(adds.count) tasks to \(app)."
                 }
             } else if KayaActions.looksLikeAddRequest(said) {
                 problem = "Heads up: nothing was added to \(app). Try asking me again."
             }
-            lines.append(ChatLine(fromUser: false, text: reply))
+            if !reply.isEmpty { lines.append(ChatLine(fromUser: false, text: reply)) }
             if let problem { lines.append(ChatLine(fromUser: false, text: problem, isError: true)) }
             trim()
             store?.hop()

@@ -121,6 +121,14 @@ struct SettingsView: View {
         .font(.system(size: 12.5))
         .onAppear { remStatus = EKEventStore.authorizationStatus(for: .reminder) }
         .onReceive(store.$ttConnected) { _ in remStatus = EKEventStore.authorizationStatus(for: .reminder) }
+        // Coming back from System Settings after turning access on.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            let now = EKEventStore.authorizationStatus(for: .reminder)
+            if now != remStatus {
+                remStatus = now
+                Task { await store.refresh() }
+            }
+        }
     }
 
     @ViewBuilder private var ticktick: some View {

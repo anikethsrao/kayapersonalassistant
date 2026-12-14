@@ -131,7 +131,8 @@ final class RemindersClient: @unchecked Sendable {
                 .trimmingCharacters(in: .whitespaces)
         }
         let w = norm(wanted)
-        if let hit = all.first(where: { norm($0.title) == w })
+        if let hit = all.first(where: { $0.title.caseInsensitiveCompare(wanted) == .orderedSame })
+            ?? all.first(where: { norm($0.title) == w })
             ?? all.first(where: { norm($0.title) == w + "s" || norm($0.title) + "s" == w }) {
             return (hit, nil)
         }

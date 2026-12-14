@@ -26,12 +26,20 @@ enum KayaActions {
     static func listName(in said: String) -> String? {
         let ns = said as NSString
         guard let m = listPattern.firstMatch(in: said, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        let name = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
-        let generic: Set<String> = ["", "to-do", "todo", "to do", "task", "tasks", "reminder", "reminders", "ticktick"]
-        return generic.contains(name.lowercased()) ? nil : name
+        var name = ns.substring(with: m.range(at: 1))
+        // "a reminder to the car in my Errands list": keep only what follows the last "in my" / "to the".
+        if let r = name.range(of: "^.*\\b(?:to|on|onto|in|into)\\s+(?:(?:my|the)\\s+)?", options: [.regularExpression, .caseInsensitive]) {
+            name = String(name[r.upperBound...])
+        }
+        name = name.trimmingCharacters(in: .whitespaces)
+        name = name.replacingOccurrences(of: "^(my|the)\\s+", with: "", options: [.regularExpression, .caseInsensitive])
+        let generic: Set<String> = ["", "my", "the", "to-do", "todo", "to do", "task", "tasks", "reminder", "reminders", "ticktick"]
+        // List names are short; a long capture is a sentence that happens to end in "list".
+        if generic.contains(name.lowercased()) || name.split(separator: " ").count > 3 { return nil }
+        return name
     }
     private static let listPattern = try! NSRegularExpression(
-        pattern: "\\b(?:to|on|onto|in|into)\\s+(?:my|the)\\s+([\\p{L}\\p{N}'&\\- ]{1,30}?)\\s+list\\b",
+        pattern: "\\b(?:to|on|onto|in|into)\\s+(?:(?:my|the)\\s+)?([\\p{L}\\p{N}'&\\- ]{1,30}?)\\s+list\\b",
         options: [.caseInsensitive])
 
     private static let pattern = try! NSRegularExpression(pattern: "`*KAYA_ADD_TASK`*\\s*(\\{[^\\n]*?\\})`*")

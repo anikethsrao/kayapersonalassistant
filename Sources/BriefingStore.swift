@@ -266,13 +266,16 @@ final class BriefingStore: ObservableObject {
             return
         }
 
+        let asked = backend
         for attempt in 0...retries {
             do {
-                classify(try await fetchOpenTasks())
+                let tasks = try await fetchOpenTasks()
+                guard backend == asked else { return }      // switched apps mid-fetch: the newer refresh wins
+                classify(tasks)
                 completed = []
                 return
             } catch where Self.isAccessError(error) {
-                lostAccess()
+                if backend == asked { lostAccess() }
                 return
             } catch {
                 if attempt == retries {
@@ -352,7 +355,10 @@ final class BriefingStore: ObservableObject {
                     }
                 }
             } catch where Self.isAccessError(error) {
-                return "I couldn't add that. " + lostAccess()
+                // Stop here, but still report what made it in before access went away.
+                let left = adds.drop { $0 != a }.map { "“\($0.title)”" }
+                notes.append("I couldn't add " + left.joined(separator: ", ") + ". " + lostAccess())
+                break
             } catch {
                 failed.append("“\(a.title)” (\(error.localizedDescription))")
             }
