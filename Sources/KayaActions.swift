@@ -28,7 +28,8 @@ enum KayaActions {
         guard let m = listPattern.firstMatch(in: said, range: NSRange(location: 0, length: ns.length)) else { return nil }
         var name = ns.substring(with: m.range(at: 1))
         // "a reminder to the car in my Errands list": keep only what follows the last "in my" / "to the".
-        if let r = name.range(of: "^.*\\b(?:to|on|onto|in|into)\\s+(?:(?:my|the)\\s+)?", options: [.regularExpression, .caseInsensitive]) {
+        // A bare "to" stays, so a list like "Stuff to buy" keeps its name.
+        if let r = name.range(of: "^.*\\b(?:to|on|onto|in|into)\\s+(?:my|the)\\s+", options: [.regularExpression, .caseInsensitive]) {
             name = String(name[r.upperBound...])
         }
         name = name.trimmingCharacters(in: .whitespaces)
