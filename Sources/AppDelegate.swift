@@ -420,12 +420,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func openSettings() {
         if settingsWindow == nil {
-            let host = NSHostingView(rootView: SettingsView(store: store, onPreview: { [weak self] in
+            let settings = SettingsView(store: store, onPreview: { [weak self] in
                 self?.maybeMorningBrief(force: true)
-            }))
-            host.sizingOptions = [.preferredContentSize]
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 560),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            })
+            // Open tall enough for everything, but never taller than the screen; scroll for the rest.
+            let natural = NSHostingView(rootView: settings).fittingSize.height
+            let screenRoom = (NSScreen.main?.visibleFrame.height ?? 800) - 40
+            let height = max(300, min(natural, screenRoom))
+            let host = NSHostingView(rootView: ScrollView(.vertical) { settings })
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: height),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.contentMinSize = NSSize(width: 480, height: 300)
+            w.contentMaxSize = NSSize(width: 480, height: .greatestFiniteMagnitude)
             w.title = "Kaya Settings"
             w.isReleasedWhenClosed = false
             w.contentView = host
