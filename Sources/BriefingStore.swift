@@ -278,8 +278,9 @@ final class BriefingStore: ObservableObject {
                 if backend == asked { lostAccess() }
                 return
             } catch {
+                guard backend == asked else { return }
                 if attempt == retries {
-                    errorText = "Couldn't reach \(taskAppName). I'll try again shortly."
+                    errorText = "Couldn't reach \(asked?.appName ?? taskAppName). I'll try again shortly."
                 } else {
                     // Network is often still waking up right after login/unlock
                     try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -325,6 +326,9 @@ final class BriefingStore: ObservableObject {
             case nil: throw RemindersError.noAccess
             }
             if remainingCount == 0 { hop() }
+        } catch where Self.isAccessError(error) {
+            completed.remove(task.id)
+            lostAccess()
         } catch {
             completed.remove(task.id)
             errorText = "Couldn't tick that off: \(error.localizedDescription)"
@@ -340,7 +344,7 @@ final class BriefingStore: ObservableObject {
         }
         var failed: [String] = []
         var notes: [String] = []
-        for a in adds {
+        for (i, a) in adds.enumerated() {
             let due = KayaActions.parseDue(a.due)
             let allDay = a.allDay ?? due?.allDay ?? false
             do {
@@ -356,7 +360,7 @@ final class BriefingStore: ObservableObject {
                 }
             } catch where Self.isAccessError(error) {
                 // Stop here, but still report what made it in before access went away.
-                let left = adds.drop { $0 != a }.map { "“\($0.title)”" }
+                let left = adds[i...].map { "“\($0.title)”" }
                 notes.append("I couldn't add " + left.joined(separator: ", ") + ". " + lostAccess())
                 break
             } catch {
