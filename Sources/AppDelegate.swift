@@ -431,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: height),
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             w.contentMinSize = NSSize(width: 480, height: 300)
-            w.contentMaxSize = NSSize(width: 480, height: .greatestFiniteMagnitude)
+            w.contentMaxSize = NSSize(width: 480, height: CGFloat.greatestFiniteMagnitude)
             w.title = "Kaya Settings"
             w.isReleasedWhenClosed = false
             w.contentView = host
