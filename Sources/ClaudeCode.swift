@@ -1,16 +1,16 @@
-import Foundation
+import AppKit
 
 /// Claude through the real Claude Code program on this Mac, so chats count toward the user's Claude plan
 /// instead of paid API tokens. Claude Code does its own sign-in; Kaya never sees or stores it.
 /// Chat only: every tool is off, and no settings, plugins, MCP servers or CLAUDE.md files are loaded.
 enum ClaudeCodeBrain {
-    enum Failure: LocalizedError {
+    enum Failure: LocalizedError, Equatable {
         case notInstalled, notSignedIn, notAPlan, timedOut, failed(String)
         var errorDescription: String? {
             switch self {
             case .notInstalled: return "I can't find Claude Code on this Mac."
-            case .notSignedIn: return "Claude Code isn't signed in. Run “claude auth login” in Terminal and pick your Claude subscription."
-            case .notAPlan: return "Claude Code isn't using a Claude subscription, so I stopped before it could cost you API tokens. Run “claude auth login” in Terminal and pick your Claude subscription."
+            case .notSignedIn: return "Claude Code isn't signed in to your Claude plan yet."
+            case .notAPlan: return "Claude Code isn't using a Claude subscription, so I stopped before it could cost you API tokens. Sign in with your Claude plan instead."
             case .timedOut: return "Claude Code took too long to answer."
             case .failed(let why): return why.isEmpty ? "Claude Code couldn't answer that." : "Claude Code: \(why)"
             }
@@ -54,14 +54,60 @@ enum ClaudeCodeBrain {
         if obj["stop_reason"] as? String == "refusal" { throw CloudBrain.Failure.refused(.claudeCode) }
         let text = (obj["result"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if r.status != 0 || obj["is_error"] as? Bool == true {
-            if text.lowercased().contains("not logged in") { throw Failure.notSignedIn }
+            if text.lowercased().contains("not logged in") || text.contains("/login") { throw Failure.notSignedIn }
             throw Failure.failed(String(text.prefix(200)))
         }
         if text.isEmpty { throw CloudBrain.Failure.empty(.claudeCode) }
         return text
     }
 
+    // MARK: Signing in
+
+    /// Starts Claude Code's own sign-in for a Claude subscription. It opens the browser and waits for the answer;
+    /// `ended` says whether it finished well. What it prints is thrown away.
+    static func startLogin(ended: @escaping @Sendable (Bool) -> Void) throws -> Process {
+        guard let exe = executable else { throw Failure.notInstalled }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = ["auth", "login", "--claudeai"]
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        p.environment = environment
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { ended($0.terminationStatus == 0) }
+        try p.run()
+        return p
+    }
+
+    /// Opens Terminal with the same sign-in already running.
+    static func openLoginInTerminal() -> Bool {
+        loginScript().map { NSWorkspace.shared.open($0) } ?? false
+    }
+
+    static func loginScript() -> URL? {
+        guard let exe = executable else { return nil }
+        let quoted = "'" + exe.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Sign in to Claude Code.command")
+        let script = "#!/bin/bash\nclear\n\(quoted) auth login --claudeai\necho\necho 'You can close this window and go back to Kaya.'\n"
+        try? FileManager.default.removeItem(at: file)
+        guard FileManager.default.createFile(atPath: file.path, contents: Data(script.utf8),
+                                             attributes: [.posixPermissions: 0o700]) else { return nil }
+        return file
+    }
+
     // MARK: Running it
+
+    /// Only what it needs: an API key or other provider set on this Mac must not replace the plan sign-in.
+    private static var environment: [String: String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var env = ["HOME": home, "NO_COLOR": "1",
+                   "PATH": "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
+        for k in ["USER", "LOGNAME", "TMPDIR", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] {
+            env[k] = ProcessInfo.processInfo.environment[k]
+        }
+        return env
+    }
 
     private static func object(_ s: String) -> [String: Any]? {
         (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
@@ -100,14 +146,7 @@ enum ClaudeCodeBrain {
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = try args + (system.map { ["--system-prompt-file", try file("system", $0).path] } ?? [])
         p.currentDirectoryURL = work
-        // Only what it needs: an API key or other provider set on this Mac must not replace the plan sign-in.
-        let home = fm.homeDirectoryForCurrentUser.path
-        var env = ["HOME": home, "NO_COLOR": "1",
-                   "PATH": "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"]
-        for k in ["USER", "LOGNAME", "TMPDIR", "LANG", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"] {
-            env[k] = ProcessInfo.processInfo.environment[k]
-        }
-        p.environment = env
+        p.environment = environment
         p.standardInput = try FileHandle(forReadingFrom: inURL)
         p.standardOutput = try FileHandle(forWritingTo: outURL)
         p.standardError = try FileHandle(forWritingTo: errURL)

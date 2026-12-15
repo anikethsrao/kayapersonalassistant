@@ -81,18 +81,7 @@ struct BrainSettings: View {
     // MARK: Claude Code
 
     @ViewBuilder private var claudeCode: some View {
-        if let path = ClaudeCodeBrain.executable {
-            Label("Claude Code found at \((path as NSString).abbreviatingWithTildeInPath)", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(K.teal)
-        } else {
-            Label("Claude Code isn't installed where Kaya can find it.", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(K.coral)
-        }
-        if let note {
-            Text(note).font(.caption)
-                .foregroundStyle(noteIsError ? K.coral : K.teal)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        ClaudeCodeSignInView()
         HStack {
             Text("Model")
             Picker("", selection: $model) {
@@ -101,30 +90,12 @@ struct BrainSettings: View {
             .labelsHidden()
             .frame(maxWidth: 240)
             .onChange(of: model) { if brain == .claudeCode, !model.isEmpty { brain.model = model } }
-            Button("Check sign-in") { Task { await checkClaudeCode() } }
-                .disabled(busy || ClaudeCodeBrain.executable == nil)
-            if busy { ProgressView().controlSize(.small) }
             Spacer()
         }
         Text("Uses your Claude subscription through Claude Code and counts toward your plan's limits. API keys are ignored, and Kaya never sees your login. If you've turned on extra usage for your plan, going past your limits can cost money.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("Chat only: it can't touch your files or run commands. Each message sends your words, your character, your notes below, recent chat and today's tasks and events to Anthropic.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func checkClaudeCode() async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await ClaudeCodeBrain.checkSignIn()
-            guard brain == .claudeCode else { return }
-            note = "Signed in with your Claude subscription."
-            noteIsError = false
-        } catch {
-            guard brain == .claudeCode else { return }
-            note = error.localizedDescription
-            noteIsError = true
-        }
     }
 
     // MARK: Cloud
@@ -269,7 +240,7 @@ struct BrainSettings: View {
         search = ""
         if brain == .claudeCode {
             model = brain.model
-            if ClaudeCodeBrain.executable != nil { Task { await checkClaudeCode() } }
+            Task { await ClaudeCodeSignIn.shared.refresh() }
         }
         guard brain.needsKey else { return }
         hasKey = CloudBrain.hasKey(brain)

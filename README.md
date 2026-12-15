@@ -54,7 +54,7 @@ She shows the reply and reads it aloud.
 ### Picking Kaya's brain (Settings → Brain)
 Hermes is the default. You can pick **Apple** (the on-device model: free, private and nothing leaves your Mac, but the least smart, and it sees only the last 6 messages plus your notes), or a cloud model with your own API key:
 - **Claude Code**: uses your Claude subscription instead of an API key, through the `claude` program on your Mac.
-  Sign in once with `claude auth login` and pick your Claude subscription. It counts toward your plan's limits
+  Click **Sign in with Claude Code** in Settings → Brain and approve in your browser. It counts toward your plan's limits
   (and can use paid extra usage if you've turned that on). Kaya never sees the login, ignores any API key, and won't
   run it unless it's signed in with a plan. It's chat only, with every tool off. Haiku by default; Sonnet and Opus are in Settings.
 - **Claude** (Anthropic), **Gemini** (Google) or **OpenRouter** (one key for Claude, Gemini, GPT, Llama and more).

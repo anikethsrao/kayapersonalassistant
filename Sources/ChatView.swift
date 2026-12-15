@@ -29,6 +29,9 @@ struct ChatPanel: View {
                     }
                 }
             }
+            if voice.claudeSignInNeeded, voice.phase != .thinking, brainID == BrainKind.claudeCode.rawValue {
+                ClaudeCodeSignInView(inChat: true)
+            }
             status
             if let p = voice.problem {
                 Label(p, systemImage: "mic.slash")

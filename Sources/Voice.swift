@@ -73,6 +73,7 @@ final class VoiceController: NSObject, ObservableObject {
     @Published private(set) var phase: VoicePhase = .off
     @Published private(set) var live = ""          // what Kaya is hearing right now
     @Published private(set) var lines: [ChatLine] = []
+    @Published private(set) var claudeSignInNeeded = false   // the last message failed because Claude Code is signed out
     @Published private(set) var problem: String?   // why the wake word isn't running, if it isn't
 
     weak var store: BriefingStore?
@@ -402,6 +403,7 @@ final class VoiceController: NSObject, ObservableObject {
             if speakReplies { speak(handled.text) } else { backToWaiting() }
             return
         }
+        claudeSignInNeeded = false
         do {
             let brain = BrainKind.current
             let raw: String
@@ -435,6 +437,10 @@ final class VoiceController: NSObject, ObservableObject {
             let spokenText = problem.map { reply + " " + $0 } ?? reply
             if speakReplies { speak(spokenText) } else { backToWaiting() }
         } catch {
+            if let e = error as? ClaudeCodeBrain.Failure, e == .notSignedIn || e == .notAPlan {
+                claudeSignInNeeded = true
+                ClaudeCodeSignIn.shared.signInNeeded()
+            }
             lines.append(ChatLine(fromUser: false, text: error.localizedDescription, isError: true))
             trim()
             NSSound(named: "Basso")?.play()
