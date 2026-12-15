@@ -180,8 +180,8 @@ enum OnDeviceIntents {
         f.locale = Locale(identifier: "en_US")
         f.dateFormat = "EEEE, MMMM d, yyyy 'at' h:mm a"
         let session = LanguageModelSession(instructions: """
-        You are Kaya, a cheerful little fox who lives on the user's Mac desktop and helps them stay organised. \
-        Answer in one to three short, warm sentences of plain text that also sound natural read aloud: \
+        \(PetCharacter.current.persona) \
+        Answer in one to three short sentences of plain text that also sound natural read aloud: \
         no markdown, lists, emoji or URLs. It is now \(f.string(from: Date())), time zone \(TimeZone.current.identifier). \
         If you aren't confident the answer is correct, or it needs live information, reply with exactly: HANDOFF
         """)

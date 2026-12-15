@@ -231,7 +231,7 @@ struct BubbleView: View {
             }
             .buttonStyle(InkButtonStyle(filled: false))
             Spacer()
-            Button("Got it, Kaya", action: actions.dismiss)
+            Button("Got it, \(PetCharacter.current.name)", action: actions.dismiss)
                 .buttonStyle(InkButtonStyle(filled: true))
         }
         .padding(.top, 2)

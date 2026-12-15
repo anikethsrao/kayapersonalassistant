@@ -8,6 +8,44 @@ enum KokoroVoices {
         ("af_sky", "Sky · light"), ("af_kore", "Kore · clear"), ("bf_emma", "Emma · British"),
     ]
     static let defaultID = "kokoro:af_bella"
+
+    /// Each character's own voice, offered in Settings alongside the plain voices.
+    static var characterVoices: [(id: String, label: String)] {
+        PetCharacter.allCases.filter { $0 != .kaya }.map { ch in
+            let spec = KokoroVoiceSpec(id: ch.defaultVoiceID)
+            let name = (spec?.voice.split(separator: "_").last).map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? ""
+            return (ch.defaultVoiceID, "\(ch.name) · \(name)\(spec?.fx == "robot" ? " + robot" : "")")
+        }
+    }
+}
+
+/// A Kokoro voice ID with optional tuning: "kokoro:am_echo?speed=0.9&pitch=-1&fx=robot".
+/// Plain IDs like "kokoro:af_bella" still work. Pitch is in semitones.
+struct KokoroVoiceSpec: Equatable {
+    var voice: String
+    var speed = 1.0
+    var pitch = 0.0
+    var fx = ""
+
+    init?(id: String) {
+        guard id.hasPrefix("kokoro:") else { return nil }
+        let rest = id.dropFirst("kokoro:".count)
+        let parts = rest.split(separator: "?", maxSplits: 1)
+        guard let name = parts.first, !name.isEmpty else { return nil }
+        voice = String(name)
+        if parts.count > 1 {
+            for pair in parts[1].split(separator: "&") {
+                let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                guard kv.count == 2 else { continue }
+                switch kv[0] {
+                case "speed": speed = min(2, max(0.5, Double(kv[1]) ?? 1))
+                case "pitch": pitch = min(6, max(-6, Double(kv[1]) ?? 0))
+                case "fx": fx = kv[1]
+                default: break
+                }
+            }
+        }
+    }
 }
 
 /// Runs the Kokoro helper (a small Python process) and keeps it warm so each line takes well under a second.
@@ -41,20 +79,21 @@ final class KokoroEngine: @unchecked Sendable {
     /// Starts the helper in the background so the first reply doesn't wait for the model to load.
     func warmUp() { queue.async { try? self.ensureRunning() } }
 
-    func synthesize(_ text: String, voice: String, speed: Double = 1.0) async throws -> URL {
+    func synthesize(_ text: String, voice: KokoroVoiceSpec) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             queue.async {
-                do { cont.resume(returning: try self.run(text, voice: voice, speed: speed)) }
+                do { cont.resume(returning: try self.run(text, voice: voice)) }
                 catch { cont.resume(throwing: error) }
             }
         }
     }
 
-    private func run(_ text: String, voice: String, speed: Double) throws -> URL {
+    private func run(_ text: String, voice: KokoroVoiceSpec) throws -> URL {
         try ensureRunning()
         counter += 1
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("kaya-say-\(counter % 8).wav")
-        let req: [String: Any] = ["text": text, "voice": voice, "speed": speed, "out": out.path]
+        let req: [String: Any] = ["text": text, "voice": voice.voice, "speed": voice.speed,
+                                  "pitch": voice.pitch, "fx": voice.fx, "out": out.path]
         var line = try JSONSerialization.data(withJSONObject: req)
         line.append(0x0A)
         do { try input?.write(contentsOf: line) } catch { stop(); throw Failure.crashed }
@@ -128,8 +167,7 @@ final class Speaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegat
     /// Calls `done` once speaking finishes or is stopped.
     func speak(_ text: String, voiceID: String = Speaker.currentID, done: @escaping () -> Void = {}) {
         stop()
-        if voiceID.hasPrefix("kokoro:"), KokoroEngine.isInstalled {
-            let voice = String(voiceID.dropFirst("kokoro:".count))
+        if let voice = KokoroVoiceSpec(id: voiceID), KokoroEngine.isInstalled {
             job = Task { [weak self] in
                 let ok = await self?.speakKokoro(text, voice: voice) ?? true
                 guard let self, !Task.isCancelled else { return }
@@ -153,7 +191,7 @@ final class Speaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegat
     }
 
     /// Returns false if Kokoro failed before saying anything (caller falls back to an Apple voice).
-    private func speakKokoro(_ text: String, voice: String) async -> Bool {
+    private func speakKokoro(_ text: String, voice: KokoroVoiceSpec) async -> Bool {
         let parts = Self.sentences(text)
         guard !parts.isEmpty else { return true }
         let engine = KokoroEngine.shared
