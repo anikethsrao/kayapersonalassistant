@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var clientSecret = ""
     @State private var apiKey = ""
     @State private var showOAuth = false
+    @State private var showOtherWays = false
     @State private var busy = false
     @State private var note: String?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -55,35 +56,76 @@ struct SettingsView: View {
                 Spacer()
                 Button("Disconnect") { store.disconnect() }
             }
+        } else if TickTickClient.hasBuiltInKeys {
+            signInWithTickTick
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Paste your TickTick API key.")
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text("Find it in TickTick → Settings → Account → API Token. It's stored in your Keychain and only sent to TickTick.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    SecureField("API key", text: $apiKey)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(connectWithKey)
-                    Button("Connect", action: connectWithKey)
-                        .buttonStyle(.borderedProminent)
-                        .tint(K.fur)
-                        .disabled(busy || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            manualConnect
+        }
+    }
+
+    // One click: the browser opens, they sign in to their own TickTick account and approve Kaya.
+    @ViewBuilder private var signInWithTickTick: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Sign in to TickTick in your browser and approve Kaya.")
+                    .font(.system(size: 12.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Sign in with TickTick", action: signIn)
+                    .buttonStyle(.borderedProminent)
+                    .tint(K.fur)
+                    .disabled(busy)
+            }
+            HStack {
+                if busy && !showOtherWays {
+                    ProgressView().controlSize(.small)
+                    Text("Approve Kaya in your browser…").font(.caption).foregroundStyle(.secondary)
+                } else if let note, !showOtherWays {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                if !showOAuth {
-                    HStack {
-                        if busy { ProgressView().controlSize(.small) }
-                        if let note {
-                            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                        Button("Use a Client ID & Secret instead") { showOAuth = true }
-                            .buttonStyle(.link).font(.caption)
+                Spacer()
+                Button(showOtherWays ? "Hide other ways to connect" : "Other ways to connect") {
+                    showOtherWays.toggle()
+                    note = nil
+                }
+                .buttonStyle(.link).font(.caption)
+            }
+            if showOtherWays {
+                Divider()
+                manualConnect
+            }
+        }
+    }
+
+    // Paste an API key, or register your own TickTick developer app.
+    @ViewBuilder private var manualConnect: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Paste your TickTick API key.")
+                .font(.system(size: 12.5, weight: .semibold))
+            Text("Find it in TickTick → Settings → Account → API Token. It's stored in your Keychain and only sent to TickTick.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                SecureField("API key", text: $apiKey)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(connectWithKey)
+                Button("Connect", action: connectWithKey)
+                    .buttonStyle(.borderedProminent)
+                    .tint(K.fur)
+                    .disabled(busy || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !showOAuth {
+                HStack {
+                    if busy { ProgressView().controlSize(.small) }
+                    if let note {
+                        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
+                    Spacer()
+                    Button("Use a Client ID & Secret instead") { showOAuth = true }
+                        .buttonStyle(.link).font(.caption)
                 }
             }
-            if showOAuth { oauthSetup }
         }
+        if showOAuth { oauthSetup }
     }
 
     @ViewBuilder private var oauthSetup: some View {
@@ -279,6 +321,23 @@ struct SettingsView: View {
                 note = nil
                 await store.refresh()
                 store.hop()
+            } catch {
+                note = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+
+    private func signIn() {
+        busy = true
+        note = nil
+        Task {
+            do {
+                try await store.ticktick.signIn()
+                note = nil
+                await store.refresh()
+                store.hop()
+                NSApp.activate(ignoringOtherApps: true)
             } catch {
                 note = error.localizedDescription
             }

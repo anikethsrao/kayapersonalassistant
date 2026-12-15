@@ -12,7 +12,7 @@ A small desktop fox who briefs you on your TickTick tasks and today's calendar t
 Once per day, which starts at 4am. She briefs you on whichever happens first: logging in, unlocking, waking the Mac, or your first keyboard/mouse activity of the day. If the network isn't ready yet, she retries a few times.
 
 ## Setup
-1. **TickTick:** Settings → paste your TickTick API key (TickTick → Settings → Account → API Token) → Connect. It's checked against TickTick and stored in your Keychain. (Alternatively, "Use a Client ID & Secret instead" walks you through a full sign-in with a registered developer app, using the redirect URL `http://localhost:47615/callback`.)
+1. **TickTick:** Settings → **Sign in with TickTick**. Your browser opens, you sign in to your own TickTick account and approve Kaya, and you're connected (the token is stored in your Keychain). This button appears when the build has built-in app keys (see *TickTick app keys* below). "Other ways to connect" (or a build without keys) lets you paste a TickTick API key (TickTick → Settings → Account → API Token) or use your own developer app's Client ID & Secret with the redirect URL `http://localhost:47615/callback`.
 2. **Calendar:** TickTick's public API only exposes tasks, so meetings come from Apple Calendar (any account synced to this Mac). Allow access when asked.
 3. **Launch at login:** toggle it in Settings.
 
@@ -23,6 +23,17 @@ Once per day, which starts at 4am. She briefs you on whichever happens first: lo
 ```
 Requires the Xcode Command Line Tools (Swift 5.9+), macOS 14+. On-device requests are only compiled in with the macOS 26 SDK (Xcode 26), and only run on macOS 26+ with Apple Intelligence on.
 `Kaya --render-preview <dir>` writes PNGs of every mood and a sample briefing.
+
+### TickTick app keys
+
+The one-click sign-in uses one TickTick developer app (redirect URL `http://localhost:47615/callback`). Its keys are kept out of this public repo: `build.sh` reads them from `~/.config/kaya/ticktick.env` (or the file named by `KAYA_TICKTICK_KEYS`) and compiles them in:
+
+```
+TICKTICK_CLIENT_ID=...
+TICKTICK_CLIENT_SECRET=...
+```
+
+Anyone with the built app could extract the secret, so only share builds with people you trust. If it leaks, reset the secret in the TickTick Developer Center and rebuild.
 
 ## Talking to Kaya (Hermes)
 
