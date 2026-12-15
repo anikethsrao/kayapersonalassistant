@@ -11,6 +11,7 @@ struct BrainSettings: View {
     @State private var keyDraft = ""
     @State private var hasKey = false
     @State private var models: [BrainModel] = []
+    @State private var search = ""
     @State private var model = ""
     @State private var busy = false
     @State private var note: String?
@@ -86,13 +87,29 @@ struct BrainSettings: View {
             }
         }
 
+        if brain == .openrouter {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search \(models.count) models, e.g. claude, gemini, llama", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.plain)
+                }
+            }
+            if !search.isEmpty {
+                Text(shownModels.isEmpty ? "No models match “\(search)”."
+                     : "\(shownModels.count) match\(shownModels.count == 1 ? "" : "es"). Pick one from the Model menu below.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
         HStack {
             Text("Model")
             Picker("", selection: $model) {
-                if !models.contains(where: { $0.id == model }) && !model.isEmpty {
-                    Text(model).tag(model)
+                if !shownModels.contains(where: { $0.id == model }) && !model.isEmpty {
+                    Text(models.first { $0.id == model }?.label ?? model).tag(model)
                 }
-                ForEach(models) { Text($0.label).tag($0.id) }
+                ForEach(shownModels) { Text($0.label).tag($0.id) }
             }
             .labelsHidden()
             .frame(maxWidth: 280)
@@ -121,6 +138,16 @@ struct BrainSettings: View {
         }
         Text("Each message sends your words, your character, your notes below, recent chat and today's tasks and events to \(brain.label). You pay \(brain.label) for what you use.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The model list, narrowed by the search box (OpenRouter only). Every word must match the name or id.
+    private var shownModels: [BrainModel] {
+        let words = search.lowercased().split(separator: " ").map(String.init)
+        guard brain == .openrouter, !words.isEmpty else { return models }
+        return models.filter { m in
+            let hay = (m.id + " " + m.label).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
     }
 
     // MARK: Memory
@@ -170,6 +197,7 @@ struct BrainSettings: View {
     private func load() {
         note = nil
         keyDraft = ""
+        search = ""
         guard brain.isCloud else { return }
         hasKey = CloudBrain.hasKey(brain)
         model = brain.model
@@ -188,7 +216,7 @@ struct BrainSettings: View {
             // Until the user picks one, use the cheapest model the provider actually offers.
             let chosen = UserDefaults.standard.string(forKey: b.modelDefaultsKey) ?? ""
             if chosen.isEmpty || model.isEmpty, !list.contains(where: { $0.id == model }),
-               let cheapest = list.first(where: { !$0.label.hasSuffix("· free") }) {
+               let cheapest = list.first(where: { $0.featured && !$0.isFree }) {
                 model = cheapest.id
             }
         } catch {

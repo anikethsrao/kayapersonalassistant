@@ -57,6 +57,7 @@ Hermes is the default. You can switch to a cloud model with your own API key ins
 - Paste the key in Settings → Brain. It's checked, then stored in your Keychain and only sent to that provider.
 - The model list is sorted cheapest first, and the cheapest is used until you pick another
   (Claude Haiku, Gemini Flash-Lite, or OpenRouter's cheapest paid model from well-known makers).
+  OpenRouter lists every model it offers, with a search box to find one by name.
 - OpenRouter can be limited to providers that don't store or train on your messages (on by default).
 
 Cloud models forget everything between requests, so Kaya keeps the memory on your Mac in

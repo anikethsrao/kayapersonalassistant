@@ -59,6 +59,9 @@ enum BrainKind: String, CaseIterable, Identifiable {
 struct BrainModel: Identifiable, Hashable {
     let id: String
     let label: String
+    /// From a well-known maker, so it can be picked automatically as the cheapest default.
+    var featured = true
+    var isFree: Bool { label.hasSuffix("· free") }
 }
 
 /// One message Kaya remembers.
@@ -117,7 +120,7 @@ enum CloudBrain {
         guard let key = key(b) else { throw Failure.noKey(b) }
         var model = b.model
         if model.isEmpty, b == .openrouter {
-            model = (try? await models(.openrouter).first { !$0.label.hasSuffix("· free") }?.id) ?? ""
+            model = (try? await models(.openrouter).first { $0.featured && !$0.isFree }?.id) ?? ""
             if !model.isEmpty { b.model = model }
         }
         guard !model.isEmpty else { throw Failure.noModel }
@@ -239,18 +242,19 @@ enum CloudBrain {
         case .openrouter:
             let req = request("https://openrouter.ai/api/v1/models", method: "GET")
             let data = try await send(req, b)["data"] as? [[String: Any]] ?? []
-            // Well-known makers only, so the cheapest pick isn't a tiny or experimental model.
+            // Every model is listed (and searchable), but only well-known makers' models are picked
+            // automatically as the cheapest, so the default isn't a tiny or experimental model.
             let makers = ["anthropic/", "google/", "openai/", "meta-llama/", "mistralai/", "deepseek/", "qwen/", "x-ai/", "microsoft/", "amazon/"]
             let priced = data.compactMap { m -> (BrainModel, Double)? in
-                guard let id = m["id"] as? String, makers.contains(where: { id.hasPrefix($0) }),
-                      let p = m["pricing"] as? [String: Any] else { return nil }
+                guard let id = m["id"] as? String, let p = m["pricing"] as? [String: Any] else { return nil }
                 let input = Double(p["prompt"] as? String ?? "") ?? -1
                 let output = Double(p["completion"] as? String ?? "") ?? -1
                 guard input >= 0, output >= 0 else { return nil }
                 let name = m["name"] as? String ?? id
                 let price = input == 0 && output == 0 ? "free"
                     : String(format: "$%.2f / $%.2f per M", input * 1e6, output * 1e6)
-                return (BrainModel(id: id, label: "\(name) · \(price)"), input * 3 + output)  // typical chat: ~3x more in than out
+                return (BrainModel(id: id, label: "\(name) · \(price)", featured: makers.contains { id.hasPrefix($0) }),
+                        input * 3 + output)  // typical chat: ~3x more in than out
             }
             return priced.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.id < $1.0.id }.map(\.0)
 
