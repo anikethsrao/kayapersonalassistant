@@ -141,7 +141,8 @@ enum OnDeviceIntents {
             let clean = title.replacingOccurrences(of: "^(to|that i|i need to|i have to)\\s+", with: "",
                                                    options: [.regularExpression, .caseInsensitive])
             return .add(KayaActions.AddTask(title: clean.prefix(1).uppercased() + clean.dropFirst(),
-                                            due: due == nil ? nil : date, allDay: due?.allDay))
+                                            due: due == nil ? nil : date, allDay: due?.allDay,
+                                            list: KayaActions.listName(in: said)))
         case "checkTasks":
             switch i.scope {
             case "today": return .check(.today, day: nil)
@@ -196,7 +197,7 @@ enum OnDeviceIntents {
         clock.dateFormat = "HH:mm"
         let days = (1...7).compactMap { cal.date(byAdding: .day, value: $0, to: now) }.map { f.string(from: $0) }
         return """
-        You sort requests for Kaya, a desktop assistant. The user's tasks and reminders live in TickTick; \
+        You sort requests for Kaya, a desktop assistant. The user's tasks and reminders live in their task app; \
         "task", "reminder" and "to-do" mean the same thing.
         Right now it is \(f.string(from: now)) \(clock.string(from: now)). The next days are: \(days.joined(separator: ", ")).
 
@@ -331,15 +332,12 @@ final class LocalAssistant {
     private enum Fetched { case ok([KTask]), failed(String) }
 
     private func openTasks(_ store: BriefingStore) async -> Fetched {
-        guard store.ttConnected, store.ticktick.isConnected else {
-            return .failed("TickTick isn't connected yet. Open Settings to connect it.")
-        }
-        do { return .ok(try await store.ticktick.fetchTasks(includeUndated: true)) }
-        catch TickTickError.unauthorized {
-            store.disconnect()
-            return .failed("TickTick needs reconnecting. Open Settings to sign in again.")
+        guard store.ttConnected else { return .failed(store.notConnectedText) }
+        do { return .ok(try await store.fetchOpenTasks(includeUndated: true)) }
+        catch where BriefingStore.isAccessError(error) {
+            return .failed(store.lostAccess())
         } catch {
-            return .failed("I couldn't reach TickTick just now.")
+            return .failed("I couldn't reach \(store.taskAppName) just now.")
         }
     }
 
@@ -369,7 +367,7 @@ final class LocalAssistant {
             store.hop()
             return ("Done! Ticked off “\(task.title)”.", false)
         }
-        return ("I couldn't tick off “\(task.title)” in TickTick.", true)
+        return ("I couldn't tick off “\(task.title)” in \(store.taskAppName).", true)
     }
 
     private func check(_ scope: CheckScope, day: Date?, store: BriefingStore) async -> (text: String, isError: Bool) {
