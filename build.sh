@@ -7,7 +7,9 @@ APP=build/Kaya.app
 rm -rf "$APP" build/Kaya.iconset
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
+# FoundationModels is weak-linked so Kaya still launches on macOS 14/15 (where she just uses Hermes).
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+  -Xlinker -weak_framework -Xlinker FoundationModels \
   -o "$APP/Contents/MacOS/Kaya" Sources/*.swift
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/kokoro_server.py "$APP/Contents/Resources/"

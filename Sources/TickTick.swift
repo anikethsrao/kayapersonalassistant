@@ -188,8 +188,8 @@ final class TickTickClient: @unchecked Sendable {
         return d
     }
 
-    /// All open tasks that have a date, across Inbox and every open list.
-    func fetchTasks() async throws -> [KTask] {
+    /// All open tasks across Inbox and every open list. Only dated ones unless `includeUndated`.
+    func fetchTasks(includeUndated: Bool = false) async throws -> [KTask] {
         let projects = try JSONDecoder().decode([TTProject].self, from: try await request("/project"))
         var names = ["inbox": "Inbox"]
         var ids = ["inbox"]
@@ -204,7 +204,9 @@ final class TickTickClient: @unchecked Sendable {
                     guard let d = try? await self.request("/project/\(pid)/data"),
                           let parsed = try? JSONDecoder().decode(TTData.self, from: d) else { return [] }
                     return (parsed.tasks ?? []).compactMap { t in
-                        guard (t.status ?? 0) == 0, let due = Self.due(t) else { return nil }
+                        guard (t.status ?? 0) == 0 else { return nil }
+                        let due = Self.due(t)
+                        if due == nil && !includeUndated { return nil }
                         return KTask(id: t.id, projectId: t.projectId,
                                      projectName: names[pid] ?? (t.projectId.hasPrefix("inbox") ? "Inbox" : ""),
                                      title: (t.title ?? "").isEmpty ? "Untitled task" : t.title!,
