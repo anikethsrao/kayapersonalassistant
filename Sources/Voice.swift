@@ -387,14 +387,14 @@ final class VoiceController: NSObject, ObservableObject {
         if wakeEnabled { Task { await startWaiting() } }
     }
 
-    // MARK: - Hermes
+    // MARK: - Asking the brain
 
     private func ask(_ said: String, spoken: Bool) async {
         lines.append(ChatLine(fromUser: true, text: said))
         trim()
         phase = .thinking
         live = ""
-        // Simple task requests (add, check, complete) are handled on-device; everything else goes to Hermes.
+        // Simple task requests (add, check, complete) are handled on-device; everything else goes to the brain picked in Settings.
         if let handled = await local.handle(said, store: store) {
             lines.append(ChatLine(fromUser: false, text: handled.text, isError: handled.isError))
             trim()
@@ -403,7 +403,14 @@ final class VoiceController: NSObject, ObservableObject {
             return
         }
         do {
-            let raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
+            let brain = BrainKind.current
+            let raw: String
+            if brain.isCloud {
+                raw = try await CloudBrain.ask(brain, system: cloudSystem(), history: BrainMemory.shared.recent,
+                                               user: cloudMessage(for: said, spoken: spoken))
+            } else {
+                raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
+            }
             let (text, adds) = KayaActions.extract(from: raw)
             let app = store?.taskAppName ?? "your task app"
             var reply = Hermes.plain(text)
@@ -419,6 +426,10 @@ final class VoiceController: NSObject, ObservableObject {
             }
             if !reply.isEmpty { lines.append(ChatLine(fromUser: false, text: reply)) }
             if let problem { lines.append(ChatLine(fromUser: false, text: problem, isError: true)) }
+            if !reply.isEmpty {
+                BrainMemory.shared.record(user: said, reply: reply)
+                Task { await BrainMemory.shared.maintain() }
+            }
             trim()
             store?.hop()
             let spokenText = problem.map { reply + " " + $0 } ?? reply
@@ -433,7 +444,37 @@ final class VoiceController: NSObject, ObservableObject {
 
     private func trim() { if lines.count > 12 { lines.removeFirst(lines.count - 12) } }
 
+    /// Hermes keeps its own memory, so everything goes in one message.
     private func prompt(for said: String, spoken: Bool) -> String {
+        """
+        [\(PetCharacter.current.persona) \(howToReply(spoken)) \
+        \(KayaActions.instructions(app: store?.taskAppName ?? "task app")) \
+        Context — \(contextLine())]
+
+        \(said)
+        """
+    }
+
+    /// Cloud brains: the steady part (character, task rules, memory) is the system prompt…
+    private func cloudSystem() -> String {
+        var s = PetCharacter.current.persona + "\n\n" + KayaActions.instructions(app: store?.taskAppName ?? "task app")
+        let memory = BrainMemory.shared.promptSection
+        if !memory.isEmpty { s += "\n\n" + memory }
+        return s
+    }
+
+    /// …and what changes each time (time, today's tasks, how to reply) rides along with the message.
+    private func cloudMessage(for said: String, spoken: Bool) -> String {
+        "[\(howToReply(spoken)) Context — \(contextLine())]\n\n\(said)"
+    }
+
+    private func howToReply(_ spoken: Bool) -> String {
+        spoken
+            ? "They said this out loud, so reply in one to three short sentences that sound natural spoken aloud: no markdown, lists, emoji or URLs."
+            : "They typed this in the chat bubble. Keep it brief and plain text, no markdown."
+    }
+
+    private func contextLine() -> String {
         var ctx: [String] = []
         ctx.append("Now: \(Date().formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute())).")
         if let s = store {
@@ -443,16 +484,7 @@ final class VoiceController: NSObject, ObservableObject {
             let ev = s.upcomingEvents.prefix(6).map { $0.isAllDay ? "\($0.title) (all day)" : "\(Fmt.time($0.start)) \($0.title)" }
             if !ev.isEmpty { ctx.append("Calendar today: \(ev.joined(separator: "; ")).") }
         }
-        let how = spoken
-            ? "They said this out loud, so reply in one to three short sentences that sound natural spoken aloud: no markdown, lists, emoji or URLs."
-            : "They typed this in the chat bubble. Keep it brief and plain text, no markdown."
-        return """
-        [\(PetCharacter.current.persona) \(how) \
-        \(KayaActions.instructions(app: store?.taskAppName ?? "task app")) \
-        Context — \(ctx.joined(separator: " "))]
-
-        \(said)
-        """
+        return ctx.joined(separator: " ")
     }
 
     // MARK: - Speaking

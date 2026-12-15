@@ -24,7 +24,6 @@ struct SettingsView: View {
     @AppStorage("lookaheadDays") private var lookaheadDays = 7
     @AppStorage("voiceWake") private var voiceWake = true
     @AppStorage("voiceSpeak") private var voiceSpeak = true
-    @AppStorage("hermesSession") private var hermesSession = "Kaya"
     @AppStorage("voiceID") private var voiceID = KokoroVoices.defaultID
     @AppStorage("weatherCity") private var weatherCity = "Toronto"
     @AppStorage(PetCharacter.storageKey) private var characterID = PetCharacter.kaya.rawValue
@@ -49,7 +48,8 @@ struct SettingsView: View {
             card("Tasks", icon: "checklist") { tasksCard }
             card("Calendar", icon: "calendar") { calendar }
             card("Character", icon: "pawprint") { characterCard }
-            card("Voice & Hermes", icon: "waveform") { voiceCard }
+            card("Brain", icon: "brain.head.profile") { BrainSettings() }
+            card("Voice", icon: "waveform") { voiceCard }
             card("Weather", icon: "cloud.sun") { weatherCard }
             card("Behaviour", icon: "sparkles") { behaviour }
         }
@@ -306,15 +306,8 @@ struct SettingsView: View {
 
     @ViewBuilder private var voiceCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let path = Hermes.executable {
-                Label("Hermes found at \((path as NSString).abbreviatingWithTildeInPath)", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(K.teal).font(.system(size: 12.5))
-            } else {
-                Label("Hermes isn't installed where Kaya can find it.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(K.coral).font(.system(size: 12.5))
-            }
             Toggle("Listen for “Hey Kaya”", isOn: $voiceWake)
-            Text("Speech is recognised on this Mac. Only what you say after “Hey Kaya” is sent to Hermes. Your mic indicator stays on while she listens. You can also press ⌘K from Kaya's menu.")
+            Text("Speech is recognised on this Mac. Only what you say after “Hey Kaya” is sent to Kaya's brain. Your mic indicator stays on while she listens. You can also press ⌘K from Kaya's menu.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Speak replies out loud", isOn: $voiceSpeak)
             HStack {
@@ -360,14 +353,6 @@ struct SettingsView: View {
                 .buttonStyle(.link)
             }
             .font(.caption).foregroundStyle(.secondary)
-            Text("Kaya's chats use whatever model Hermes is set to.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Text("Hermes session")
-                TextField("Kaya", text: $hermesSession).textFieldStyle(.roundedBorder).frame(width: 140)
-                Spacer()
-            }
-            .font(.system(size: 12.5))
         }
     }
 
@@ -393,7 +378,7 @@ struct SettingsView: View {
                     .help("\(ch.name) · \(ch.kind)")
                 }
             }
-            Text("Picking a character also switches to their voice. You can choose a different voice under Voice & Hermes.")
+            Text("Picking a character also switches to their voice. You can choose a different voice under Voice.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if character == .spark {
                 swatchRow("Colour", CharacterColors.sparkPresets.map { ($0.name, $0.color, $0.color) },
