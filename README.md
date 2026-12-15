@@ -75,6 +75,8 @@ Apple's model, Claude and the other cloud models forget everything between reque
 
 Chats with Hermes are recorded too, so switching brains keeps the thread going. Hermes also keeps its own memory.
 
+Weather and task requests (add, check, complete) are still handled on your Mac by Apple's model when it can, because they're fast and use real data. Those answers go into the same memory, and a short follow-up ("what about Bengaluru?" after a weather question) is understood from the message before it. Simple questions and chit-chat go to the brain you picked, unless that brain is Apple. Each message also tells the brain your time zone.
+
 ### Adding tasks and reminders
 Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and Kaya adds it to your TickTick Inbox or your Reminders list.
 The brain can't reach your task app itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key or Reminders access.

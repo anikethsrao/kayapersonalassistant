@@ -27,13 +27,15 @@ enum LocalIntents {
         return false
     }
 
-    static func understand(_ said: String) async -> LocalRequest? {
+    /// `previous` is the user's last message, if recent, so a follow-up like "what about Paris?" is understood.
+    static func understand(_ said: String, previous: String? = nil) async -> LocalRequest? {
         let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 240 else { return nil }
+        let before = previous.map { String($0.prefix(240)) }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
             // The on-device model usually answers in well under a second; don't let a stall hold up Hermes.
-            return await withTimeout(8) { await OnDeviceIntents.classify(text) }
+            return await withTimeout(8) { await OnDeviceIntents.classify(text, previous: before) }
         }
         #endif
         return nil
@@ -116,10 +118,16 @@ struct KayaIntent {
 
 @available(macOS 26.0, *)
 enum OnDeviceIntents {
-    static func classify(_ said: String) async -> LocalRequest? {
+    static func classify(_ said: String, previous: String? = nil) async -> LocalRequest? {
         let session = LanguageModelSession(instructions: instructions())
+        // A short follow-up borrows what it leaves out from the message before it
+        // ("what about Bengaluru?" after a weather question is a weather question).
+        let prompt = previous.map {
+            "The user's previous message: \($0)\nTheir new message: \(said)\n" +
+            "Classify only the new message. Use the previous one just to fill in what a short follow-up leaves out."
+        } ?? said
         do {
-            let r = try await session.respond(to: said, schema: try IntentSchema.make(),
+            let r = try await session.respond(to: prompt, schema: try IntentSchema.make(),
                                               options: GenerationOptions(sampling: .greedy))
             let c = r.content
             let intent = KayaIntent(kind: try c.value(String.self, forProperty: "kind"),
@@ -285,15 +293,17 @@ final class LocalAssistant {
     private enum Pending { case confirm(KTask), choose([KTask]) }
     private var pending: Pending?
 
-    /// Kaya's reply when she handled it herself (`isError` marks a problem); nil means ask Hermes.
-    func handle(_ said: String, store: BriefingStore?) async -> (text: String, isError: Bool)? {
+    /// Kaya's reply when she handled it herself (`isError` marks a problem); nil means ask the brain.
+    /// `quickAnswers` lets Apple's model answer simple questions too; with a smarter brain picked, those go to it.
+    func handle(_ said: String, previous: String? = nil, quickAnswers: Bool = true,
+                store: BriefingStore?) async -> (text: String, isError: Bool)? {
         guard let store, !store.isMock else { return nil }
         if let p = pending {
             pending = nil
             if let r = await answer(p, said: said, store: store) { return r }
             // Not an answer to the question: treat it as a fresh request.
         }
-        guard let req = await LocalIntents.understand(said) else { return nil }
+        guard let req = await LocalIntents.understand(said, previous: previous) else { return nil }
         switch req {
         case .add(let task):
             if let problem = await store.addTasks([task]) { return (problem, true) }
@@ -305,7 +315,7 @@ final class LocalAssistant {
         case .complete(let query):
             return await findToComplete(query, store: store)
         case .quickAnswer:
-            guard let text = await LocalIntents.quickAnswer(said) else { return nil }
+            guard quickAnswers, let text = await LocalIntents.quickAnswer(said) else { return nil }
             return (text, false)
         case .weather(let day, let place):
             guard let text = await LocalIntents.withTimeout(6, { await Weather.answer(day: day, place: place) })

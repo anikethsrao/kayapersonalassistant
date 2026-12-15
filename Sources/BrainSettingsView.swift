@@ -34,7 +34,7 @@ struct BrainSettings: View {
                 .frame(maxWidth: 200)
                 Spacer()
             }
-            Text("Quick things (adding, checking and finishing tasks, simple questions, weather) are still handled on this Mac by Apple's model when it can. Everything else goes to the brain you pick here.")
+            Text("Weather and tasks (adding, checking and finishing them) are still handled on this Mac by Apple's model when it can, because that's fast and uses real data. Everything else, including simple questions, goes to the brain you pick here, and both share one memory.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             switch brain {
