@@ -6,6 +6,8 @@ struct BrainSettings: View {
     @AppStorage(BrainKind.storageKey) private var brainID = BrainKind.hermes.rawValue
     @AppStorage("hermesSession") private var hermesSession = "Kaya"
     @AppStorage("openrouterPrivate") private var openrouterPrivate = true
+    /// How Claude is reached: "login" (your Claude plan, through Claude Code) or "key" (an API key).
+    @AppStorage("claudeMode") private var claudeMode = "login"
     @ObservedObject private var memory = BrainMemory.shared
 
     @State private var keyDraft = ""
@@ -21,19 +23,29 @@ struct BrainSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Brain", selection: $brainID) {
-                ForEach(BrainKind.allCases) { Text($0.label).tag($0.rawValue) }
+            HStack {
+                Text("Brain")
+                Picker("Brain", selection: menuChoice) {
+                    // Claude Code is one of the two ways to reach Claude, so it isn't listed on its own.
+                    ForEach(BrainKind.allCases.filter { $0 != .claudeCode }) { Text($0.label).tag($0.rawValue) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: 200)
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .controlSize(.small)   // six choices only fit at this size
-            .labelsHidden()
             Text("Quick things (adding, checking and finishing tasks, simple questions, weather) are still handled on this Mac by Apple's model when it can. Everything else goes to the brain you pick here.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             switch brain {
             case .hermes: hermes
             case .apple: apple
-            case .claudeCode: claudeCode
+            case .claudeCode:
+                claudeWay
+                claudeCode
+            case .claude:
+                claudeWay
+                cloud
             default: cloud
             }
 
@@ -43,6 +55,34 @@ struct BrainSettings: View {
         .font(.system(size: 12.5))
         .onAppear { load() }
         .onChange(of: brainID) { load() }
+    }
+
+    /// The menu shows Claude for both ways of reaching it.
+    private var menuChoice: Binding<String> {
+        Binding(
+            get: { brain == .claudeCode ? BrainKind.claude.rawValue : brainID },
+            set: { new in
+                if new == BrainKind.claude.rawValue {
+                    brainID = claudeMode == "key" ? BrainKind.claude.rawValue : BrainKind.claudeCode.rawValue
+                } else {
+                    brainID = new
+                }
+            })
+    }
+
+    /// Inside Claude: your Claude plan (through Claude Code) or an API key. Never switches between them by itself.
+    @ViewBuilder private var claudeWay: some View {
+        Picker("Connect with", selection: Binding(
+            get: { brain == .claude ? "key" : "login" },
+            set: { claudeMode = $0; brainID = $0 == "key" ? BrainKind.claude.rawValue : BrainKind.claudeCode.rawValue })) {
+            Text("Log in with Claude").tag("login")
+            Text("API key").tag("key")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        Text(brain == .claudeCode ? "Uses your Claude subscription. No API key needed."
+                                  : "Pay as you go with an API key from the Claude Console.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Hermes
@@ -199,7 +239,7 @@ struct BrainSettings: View {
             Button("Forget everything") { memory.forgetAll() }
                 .disabled(memory.data.turns.isEmpty && memory.data.notes.isEmpty && memory.data.summary.isEmpty)
         }
-        Text("Kept on this Mac for Apple, Claude Code, Claude, Gemini and OpenRouter: the last \(BrainMemory.keepTurns) messages, a short summary of older chats, and notes about you. Hermes keeps its own memory too.")
+        Text("Kept on this Mac for Apple, Claude, Gemini and OpenRouter: the last \(BrainMemory.keepTurns) messages, a short summary of older chats, and notes about you. Hermes keeps its own memory too.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("\(memory.data.turns.count) recent messages · \(memory.data.notes.count) notes")
             .font(.caption).foregroundStyle(.secondary)

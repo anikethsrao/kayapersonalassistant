@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// "Sign in with Claude Code": starts Claude Code's own sign-in, which opens the browser and stores the result itself.
+/// "Log in with Claude": starts Claude Code's own sign-in, which opens the browser and stores the result itself.
 /// Kaya only watches whether it worked. She never sees the login, a code or a token.
 @MainActor
 final class ClaudeCodeSignIn: ObservableObject {
@@ -154,9 +154,9 @@ struct ClaudeCodeSignInView: View {
                     .font(caption)
             case .signedOut:
                 if inChat {
-                    Button("Sign in with Claude Code") { session.signIn() }.buttonStyle(InkButtonStyle(filled: true))
+                    Button("Log in with Claude") { session.signIn() }.buttonStyle(InkButtonStyle(filled: true))
                 } else {
-                    Button("Sign in with Claude Code") { session.signIn() }.buttonStyle(.borderedProminent).tint(K.fur)
+                    Button("Log in with Claude") { session.signIn() }.buttonStyle(.borderedProminent).tint(K.fur)
                 }
                 hint("Opens your browser. The page will say Claude Code, because that's what you're signing in to. Pick the account with your Claude plan.")
             case .waitingForBrowser:

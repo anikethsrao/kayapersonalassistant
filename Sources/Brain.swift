@@ -19,7 +19,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
         switch self {
         case .hermes: return "Hermes"
         case .apple: return "Apple"
-        case .claudeCode: return "Claude Code"
+        case .claudeCode: return "Claude"   // your Claude plan, through Claude Code
         case .claude: return "Claude"
         case .gemini: return "Gemini"
         case .openrouter: return "OpenRouter"

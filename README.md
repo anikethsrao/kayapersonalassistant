@@ -53,18 +53,20 @@ She shows the reply and reads it aloud.
 
 ### Picking Kaya's brain (Settings → Brain)
 Hermes is the default. You can pick **Apple** (the on-device model: free, private and nothing leaves your Mac, but the least smart, and it sees only the last 6 messages plus your notes), or a cloud model with your own API key:
-- **Claude Code**: uses your Claude subscription instead of an API key, through the `claude` program on your Mac.
-  Click **Sign in with Claude Code** in Settings → Brain and approve in your browser. It counts toward your plan's limits
+- **Claude**, two ways (chosen under Claude in Settings → Brain):
+  - **Log in with Claude** (default): uses your Claude subscription instead of an API key, through the `claude` (Claude Code) program on your Mac.
+  Click **Log in with Claude** and approve in your browser (the page says Claude Code, since that's what signs in). It counts toward your plan's limits
   (and can use paid extra usage if you've turned that on). Kaya never sees the login, ignores any API key, and won't
   run it unless it's signed in with a plan. It's chat only, with every tool off. Haiku by default; Sonnet and Opus are in Settings.
-- **Claude** (Anthropic), **Gemini** (Google) or **OpenRouter** (one key for Claude, Gemini, GPT, Llama and more).
+  - **API key**: pay as you go with a key from the Claude Console.
+- **Gemini** (Google) or **OpenRouter** (one key for Claude, Gemini, GPT, Llama and more), with an API key.
 - Paste the key in Settings → Brain. It's checked, then stored in your Keychain and only sent to that provider.
 - The model list is sorted cheapest first, and the cheapest is used until you pick another
   (Claude Haiku, Gemini Flash-Lite, or OpenRouter's cheapest paid model from well-known makers).
   OpenRouter lists every model it offers, with a search box to find one by name.
 - OpenRouter can be limited to providers that don't store or train on your messages (on by default).
 
-Apple's model, Claude Code and the cloud models forget everything between requests, so Kaya keeps the memory on your Mac in
+Apple's model, Claude and the other cloud models forget everything between requests, so Kaya keeps the memory on your Mac in
 `~/Library/Application Support/Kaya/memory.json` and sends it along with each message:
 - **Recent chat:** the last 20 messages, word for word.
 - **Summary:** once there are 30, the oldest are folded into a short summary (under 1,500 characters) that's rewritten as it grows.
