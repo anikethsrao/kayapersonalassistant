@@ -6,7 +6,7 @@ import FoundationModels
 /// Which AI answers Kaya's chats. Simple requests still go to Apple's on-device model first;
 /// everything else goes to the brain picked in Settings ("brain").
 enum BrainKind: String, CaseIterable, Identifiable {
-    case hermes, apple, claude, gemini, openrouter
+    case hermes, apple, claudeCode, claude, gemini, openrouter
 
     var id: String { rawValue }
     static let storageKey = "brain"
@@ -19,6 +19,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
         switch self {
         case .hermes: return "Hermes"
         case .apple: return "Apple"
+        case .claudeCode: return "Claude Code"
         case .claude: return "Claude"
         case .gemini: return "Gemini"
         case .openrouter: return "OpenRouter"
@@ -38,6 +39,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
     /// The cheapest model, used until the user picks another. OpenRouter's is looked up from its price list.
     var cheapestModel: String {
         switch self {
+        case .claudeCode: return "haiku"
         case .claude: return "claude-haiku-5-5"
         case .gemini: return "gemini-flash-lite-latest"
         case .openrouter, .hermes, .apple: return ""
@@ -49,7 +51,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
         case .claude: return URL(string: "https://console.anthropic.com/settings/keys")
         case .gemini: return URL(string: "https://aistudio.google.com/apikey")
         case .openrouter: return URL(string: "https://openrouter.ai/settings/keys")
-        case .hermes, .apple: return nil
+        case .hermes, .apple, .claudeCode: return nil
         }
     }
 
@@ -128,6 +130,7 @@ enum CloudBrain {
     static func ask(_ b: BrainKind, system: String, history: [BrainTurn], user: String,
                     maxTokens: Int = 2048) async throws -> String {
         if b == .apple { return try await AppleBrain.ask(system: system, history: history, user: user) }
+        if b == .claudeCode { return try await ClaudeCodeBrain.ask(system: system, history: history, user: user) }
         guard let key = key(b) else { throw Failure.noKey(b) }
         var model = b.model
         if model.isEmpty, b == .openrouter {
@@ -188,7 +191,7 @@ enum CloudBrain {
             let msg = ((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])
             return try nonEmpty(msg?["content"] as? String ?? "", b)
 
-        case .hermes, .apple:
+        case .hermes, .apple, .claudeCode:
             return try await Hermes.ask(system + "\n\n" + user)
         }
     }
@@ -269,6 +272,9 @@ enum CloudBrain {
             }
             return priced.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.id < $1.0.id }.map(\.0)
 
+        case .claudeCode:
+            return ClaudeCodeBrain.models
+
         case .hermes, .apple:
             return []
         }
@@ -283,6 +289,7 @@ enum CloudBrain {
             var req = request("https://openrouter.ai/api/v1/key", method: "GET")
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             _ = try await send(req, b)
+        case .claudeCode: try await ClaudeCodeBrain.checkSignIn()
         case .hermes, .apple: break
         }
     }

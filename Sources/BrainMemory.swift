@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Kaya remembers for the brains other than Hermes (Apple's model, Claude, Gemini, OpenRouter), kept on this Mac in
+/// What Kaya remembers for the brains other than Hermes (Apple's model, Claude Code, Claude, Gemini, OpenRouter), kept on this Mac in
 /// ~/Library/Application Support/Kaya/memory.json. Claude, Gemini and OpenRouter forget everything
 /// between requests, so this goes along with each message:
 ///   - recent chat: the last `keepTurns` messages, word for word
