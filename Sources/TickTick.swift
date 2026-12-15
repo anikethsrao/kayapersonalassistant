@@ -36,7 +36,7 @@ enum Keychain {
 // MARK: - Errors
 
 enum TickTickError: LocalizedError {
-    case missingCredentials, unauthorized, http(Int), oauth(String), timeout, denied
+    case missingCredentials, unauthorized, http(Int), oauth(String), timeout, denied, cancelled
 
     var errorDescription: String? {
         switch self {
@@ -44,8 +44,9 @@ enum TickTickError: LocalizedError {
         case .unauthorized: return "TickTick needs reconnecting."
         case .http(let c): return "TickTick replied with an error (\(c))."
         case .oauth(let m): return "TickTick sign-in failed. \(m)"
-        case .timeout: return "Timed out waiting for TickTick approval."
+        case .timeout: return "Sign-in timed out after 2 minutes. Click Sign in to try again."
         case .denied: return "TickTick access wasn't approved."
+        case .cancelled: return "Sign-in cancelled."
         }
     }
 }
@@ -59,6 +60,14 @@ final class TickTickClient: @unchecked Sendable {
 
     private var cachedToken: String?
     private var tokenLoaded = false
+    /// The browser sign-in currently waiting for TickTick's redirect, if any.
+    @MainActor private var pendingSignIn: OAuthCallbackServer?
+
+    /// Stop waiting for the browser sign-in (Settings' Cancel button).
+    @MainActor func cancelSignIn() {
+        pendingSignIn?.cancel()
+        pendingSignIn = nil
+    }
 
     var token: String? {
         if !tokenLoaded { cachedToken = Keychain.get("ttAccessToken"); tokenLoaded = true }
@@ -116,7 +125,11 @@ final class TickTickClient: @unchecked Sendable {
             URLQueryItem(name: "response_type", value: "code"),
         ]
         let authURL = comps.url!
+        // A new attempt replaces any older one still waiting, so the port is free again.
+        cancelSignIn()
         let server = OAuthCallbackServer(port: Self.port)
+        pendingSignIn = server
+        defer { if pendingSignIn === server { pendingSignIn = nil } }
         let code = try await server.waitForCode(state: state) {
             NSWorkspace.shared.open(authURL)
         }
@@ -268,6 +281,9 @@ final class OAuthCallbackServer: @unchecked Sendable {
     private let port: UInt16
     private var listener: NWListener?
     private var finished = false
+    private var stop: ((Error) -> Void)?
+    /// How long to wait for the user to approve in the browser before giving up.
+    static let timeout: TimeInterval = 120
 
     init(port: UInt16) { self.port = port }
 
@@ -278,8 +294,10 @@ final class OAuthCallbackServer: @unchecked Sendable {
                 guard !finished else { return }
                 finished = true
                 listener?.cancel()
+                stop = nil
                 cont.resume(with: r)
             }
+            stop = { finish(.failure($0)) }
             do {
                 let params = NWParameters.tcp
                 params.requiredInterfaceType = .loopback
@@ -314,12 +332,15 @@ final class OAuthCallbackServer: @unchecked Sendable {
                     }
                 }
                 l.start(queue: .main)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 300) { finish(.failure(TickTickError.timeout)) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeout) { finish(.failure(TickTickError.timeout)) }
             } catch {
                 finish(.failure(error))
             }
         }
     }
+
+    /// Give up waiting now; waitForCode throws TickTickError.cancelled.
+    @MainActor func cancel() { stop?(TickTickError.cancelled) }
 
     private static func page(ok: Bool) -> String {
         let msg = ok ? "Kaya is connected to TickTick. You can close this tab." : "That didn't work. Head back to Kaya and try again."

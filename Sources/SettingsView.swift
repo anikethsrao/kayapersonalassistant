@@ -166,6 +166,8 @@ struct SettingsView: View {
                 if busy && !showOtherWays {
                     ProgressView().controlSize(.small)
                     Text("Approve Kaya in your browser…").font(.caption).foregroundStyle(.secondary)
+                    Button("Cancel") { store.ticktick.cancelSignIn() }
+                        .buttonStyle(.link).font(.caption)
                 } else if let note, !showOtherWays {
                     Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -248,6 +250,8 @@ struct SettingsView: View {
                     if busy {
                         ProgressView().controlSize(.small)
                         Text("Approve Kaya in your browser…").font(.caption).foregroundStyle(.secondary)
+                        Button("Cancel") { store.ticktick.cancelSignIn() }
+                            .buttonStyle(.link).font(.caption)
                     } else if let note {
                         Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
@@ -421,6 +425,8 @@ struct SettingsView: View {
                 note = nil
                 await store.refresh()
                 store.hop()
+            } catch TickTickError.cancelled {
+                note = nil
             } catch {
                 note = error.localizedDescription
             }
@@ -438,6 +444,8 @@ struct SettingsView: View {
                 await store.refresh()
                 store.hop()
                 NSApp.activate(ignoringOtherApps: true)
+            } catch TickTickError.cancelled {
+                note = nil
             } catch {
                 note = error.localizedDescription
             }
@@ -459,6 +467,8 @@ struct SettingsView: View {
                 await store.refresh()
                 store.hop()
                 NSApp.activate(ignoringOtherApps: true)
+            } catch TickTickError.cancelled {
+                note = nil
             } catch {
                 note = error.localizedDescription
             }
