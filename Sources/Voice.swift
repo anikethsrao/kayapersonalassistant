@@ -444,10 +444,10 @@ final class VoiceController: NSObject, ObservableObject {
             if !ev.isEmpty { ctx.append("Calendar today: \(ev.joined(separator: "; ")).") }
         }
         let how = spoken
-            ? "They said this out loud, so reply in one to three short, warm sentences that sound natural spoken aloud: no markdown, lists, emoji or URLs."
-            : "They typed this in Kaya's chat bubble. Keep it brief and plain text, no markdown."
+            ? "They said this out loud, so reply in one to three short sentences that sound natural spoken aloud: no markdown, lists, emoji or URLs."
+            : "They typed this in the chat bubble. Keep it brief and plain text, no markdown."
         return """
-        [You're answering through Kaya, the user's little desktop-pet assistant on their Mac. \(how) \
+        [\(PetCharacter.current.persona) \(how) \
         \(KayaActions.instructions(app: store?.taskAppName ?? "task app")) \
         Context — \(ctx.joined(separator: " "))]
 

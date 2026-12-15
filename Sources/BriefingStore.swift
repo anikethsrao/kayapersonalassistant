@@ -249,18 +249,17 @@ final class BriefingStore: ObservableObject {
     }
 
     private var briefingSpeech: String {
-        if isLoading && lastUpdated == nil { return "Hang on, sniffing through your day…" }
+        let ch = PetCharacter.current
+        if isLoading && lastUpdated == nil { return ch.loading }
         if !ttConnected && events.isEmpty {
             return backend == nil
-                ? "Hi, I'm Kaya! Tell me where your tasks live, TickTick or Apple Reminders, and I'll keep watch over them every morning."
-                : "Hi, I'm Kaya! Connect \(taskAppName) and I'll keep watch over your tasks every morning."
+                ? ch.helloNoBackend
+                : ch.helloConnect(taskAppName)
         }
         let od = openOverdue.count, td = openToday.count, ev = upcomingEvents.count
         if od == 0 && td == 0 && ev == 0 {
-            if lastUpdated == nil { return "Let me take a look…" }
-            return completed.isEmpty
-                ? "All clear. Nothing due, nothing booked. Go make something nice."
-                : "That's everything. Look at you go."
+            if lastUpdated == nil { return ch.checking }
+            return completed.isEmpty ? ch.allClear : ch.allDone
         }
         var parts: [String] = []
         if ev > 0 { parts.append(Fmt.plural(ev, "event")) }
@@ -270,8 +269,7 @@ final class BriefingStore: ObservableObject {
             s += " First up: \(next.title) at \(Fmt.time(next.start))."
         }
         if od > 0 {
-            let late = od == 1 ? "One thing slipped past, let's catch it first."
-                               : "\(od) things slipped past, let's catch those first."
+            let late = ch.overdue(od)
             s = s.isEmpty ? late : s + " " + late
         }
         return s

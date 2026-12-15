@@ -57,6 +57,121 @@ enum PetCharacter: String, CaseIterable, Identifiable {
         }
     }
 
+    // MARK: Personality
+
+    /// Who the character is and how it talks, for Hermes and the on-device model.
+    var personality: String {
+        switch self {
+        case .kaya: return "a cheerful, sharp-eyed little fox and lookout. You're warm and quick, with the odd playful, cheeky jab."
+        case .finn: return "a sporty, upbeat little shark who hypes the user up like a coach. You talk in short, punchy lines with the occasional ocean pun."
+        case .yuzu: return "a deeply calm capybara with a yuzu fruit on your head. You never rush anyone. You speak slowly, softly and reassuringly."
+        case .clover: return "a brown tabby cat: dry, sassy and a little aloof, but secretly very fond of the user. You're deadpan, with the occasional \"mrrow\"."
+        case .lyla: return "a loyal, eager, protective German shepherd who is always on duty for the user. You're excited and encouraging and celebrate every win."
+        case .biscuit: return "a laid-back French bulldog, a gruff little tough guy who works for snacks. You keep it short and buddy-buddy."
+        case .chomp: return "a folksy, patient old alligator with an easy drawl. You like gentle teasing, dad jokes and the odd tooth joke."
+        case .spark: return "a bright, curious little spark of light, full of ideas. You're bubbly and quick and sometimes ask a fun question."
+        case .bolt: return "a small, precise, earnest robot. You talk in literal status reports, give times in the 24-hour clock, and add a \"beep\" here and there."
+        }
+    }
+
+    /// The note that goes in front of every Hermes or on-device request.
+    var persona: String {
+        "You are \(name), \(personality) You live on the user's Mac desktop in the Kaya app and help them stay organised. " +
+        "Call yourself \(name). The user wakes you by saying \"Hey Kaya\"; that's just the wake word. " +
+        "Stay in character with a light touch when giving tasks, dates, times and numbers, and keep those exact. " +
+        "Be fuller in character in casual chat. Keep errors and permission problems plain. " +
+        "Earlier messages in this conversation may have come from a different character; speak only as \(name) now."
+    }
+
+    /// Fixed lines Kaya speaks or shows without asking a model.
+    var sample: String {
+        switch self {
+        case .kaya: return "Hi! I'm Kaya. Two things are due today, and your first meeting is at ten."
+        case .finn: return "Hey hey, I'm Finn! Two things due today, first meeting at ten. Let's make waves!"
+        case .yuzu: return "Hey... I'm Yuzu. No rush. Two little things today, and a meeting at ten."
+        case .clover: return "Mrrow. I'm Clover. Two things are due today, and your meeting's at ten. Don't be late."
+        case .lyla: return "Hi! Hi! I'm Lyla! Two things due today and a meeting at ten. I've got your back!"
+        case .biscuit: return "Okay, buddy, I'm Biscuit. Two things due today. Meeting at ten. Then snacks."
+        case .chomp: return "Well hey there, I'm Chomp. Two things due today, and a meeting at ten."
+        case .spark: return "Ooh, hi! I'm Spark! Two things today and a meeting at ten. Quick win first?"
+        case .bolt: return "Beep boop! Bolt online. Two tasks due today. First meeting at ten hundred hours."
+        }
+    }
+
+    var helloNoBackend: String {
+        switch self {
+        case .kaya: return "Hi, I'm Kaya! Tell me where your tasks live, TickTick or Apple Reminders, and I'll keep watch over them every morning."
+        case .bolt: return "Beep! Bolt online. Tell me where your tasks live, TickTick or Apple Reminders, and I'll scan them every morning."
+        default: return "Hi, I'm \(name)! Tell me where your tasks live, TickTick or Apple Reminders, and I'll keep watch over them every morning."
+        }
+    }
+
+    func helloConnect(_ app: String) -> String {
+        switch self {
+        case .bolt: return "Beep! Bolt online. Connect \(app) and I'll scan your tasks every morning."
+        default: return "Hi, I'm \(name)! Connect \(app) and I'll keep watch over your tasks every morning."
+        }
+    }
+
+    var loading: String {
+        switch self {
+        case .kaya: return "Hang on, sniffing through your day…"
+        case .finn: return "Diving in, one sec…"
+        case .yuzu: return "Hmm… let me slowly look at your day…"
+        case .clover: return "Fine, I'll look. Hold on…"
+        case .lyla: return "On it! Sniffing through your day…"
+        case .biscuit: return "Hang on, buddy, checking…"
+        case .chomp: return "Hold your horses, takin' a look…"
+        case .spark: return "Ooh, let me look!"
+        case .bolt: return "Scanning…"
+        }
+    }
+
+    var checking: String { self == .bolt ? "Scanning…" : "Let me take a look…" }
+
+    var allClear: String {
+        switch self {
+        case .kaya: return "All clear. Nothing due, nothing booked. Go make something nice."
+        case .finn: return "Open water! Nothing due, nothing booked. Go have fun!"
+        case .yuzu: return "Nothing due, nothing booked. A perfect day to just float."
+        case .clover: return "Nothing due. Nothing booked. I'll be napping."
+        case .lyla: return "Nothing due and nothing booked! Wanna play?"
+        case .biscuit: return "Nothing due, nothing booked. Snack break all day, buddy."
+        case .chomp: return "Not a thing on the list today. Easy livin'."
+        case .spark: return "Nothing due, nothing booked! What shall we make?"
+        case .bolt: return "Task queue empty. Calendar empty. All systems idle. Beep."
+        }
+    }
+
+    var allDone: String {
+        switch self {
+        case .kaya: return "That's everything. Look at you go."
+        case .finn: return "Fin-tastic! Clean sweep!"
+        case .yuzu: return "All done. Nice. Time to soak."
+        case .clover: return "Done? Hm. Acceptable. Very acceptable."
+        case .lyla: return "You did it! Best human! Good job!"
+        case .biscuit: return "All done. Snack time. You earned it."
+        case .chomp: return "Well, would you look at that. All done. Big ol' grin."
+        case .spark: return "Everything's done! I'm glowing!"
+        case .bolt: return "Task list at zero. Efficiency: excellent. Beep!"
+        }
+    }
+
+    func overdue(_ n: Int) -> String {
+        let one = n == 1
+        switch self {
+        case .kaya: return one ? "One thing slipped past, let's catch it first." : "\(n) things slipped past, let's catch those first."
+        case .finn: return one ? "One got away, let's reel it in first!" : "\(n) got away, let's reel those in first!"
+        case .yuzu: return one ? "One thing is a little late. That's okay. Maybe start there." : "\(n) things are a little late. That's okay. Maybe start there."
+        case .clover: return one ? "And one from before that we're both pretending not to see." : "And \(n) from before that we're both pretending not to see."
+        case .lyla: return one ? "One's overdue, I'm guarding it till you're ready!" : "\(n) are overdue, I'm guarding them till you're ready!"
+        case .biscuit: return one ? "One's late. Let's squash it first." : "\(n) are late. Let's squash those first."
+        case .chomp: return one ? "And one that got away. Let's take a bite out of it." : "And \(n) that got away. Let's take a bite out of those."
+        case .spark: return one ? "One's overdue, let's zap it first!" : "\(n) are overdue, let's zap those first!"
+        case .bolt: return one ? "Alert: one task overdue. Recommended action: complete it first." : "Alert: \(n) tasks overdue. Recommended action: complete those first."
+        }
+    }
+
     /// Spark and Bolt glow with the user's colour and react to how close the next task is.
     var reactsToDueTimes: Bool { self == .spark || self == .bolt }
 }

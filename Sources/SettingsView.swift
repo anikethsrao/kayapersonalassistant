@@ -491,9 +491,7 @@ struct SettingsView: View {
     // MARK: helpers
 
     private func previewVoice() {
-        let sample = character == .kaya ? KayaVoice.sample
-            : KayaVoice.sample.replacingOccurrences(of: "I'm Kaya", with: "I'm \(character.name)")
-        Speaker.shared.speak(sample, voiceID: voiceID)
+        Speaker.shared.speak(character.sample, voiceID: voiceID)
     }
 
     private func connectWithKey() {
