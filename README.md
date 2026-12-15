@@ -1,10 +1,10 @@
 # Kaya 🦊
 
-A small desktop fox who briefs you on your TickTick tasks and today's calendar the first time you use your Mac each day.
+A small desktop fox who briefs you on your tasks (TickTick or Apple Reminders) and today's calendar the first time you use your Mac each day.
 
 ## Using her
 - **Click** Kaya to open or close today's briefing. **Drag** her anywhere. **Right-click** her, or use the paw icon in the menu bar, for the menu.
-- Tick the circle next to a task to complete it in TickTick.
+- Tick the circle next to a task to complete it in TickTick or Reminders.
 - The red badge shows how many tasks are overdue or due today.
 - Her moods: ❗ alert (something is overdue), ✨ happy (all done), 💭 thinking (loading), 💤 sleepy (late at night).
 
@@ -12,7 +12,9 @@ A small desktop fox who briefs you on your TickTick tasks and today's calendar t
 Once per day, which starts at 4am. She briefs you on whichever happens first: logging in, unlocking, waking the Mac, or your first keyboard/mouse activity of the day. If the network isn't ready yet, she retries a few times.
 
 ## Setup
-1. **TickTick:** Settings → paste your TickTick API key (TickTick → Settings → Account → API Token) → Connect. It's checked against TickTick and stored in your Keychain. (Alternatively, "Use a Client ID & Secret instead" walks you through a full sign-in with a registered developer app, using the redirect URL `http://localhost:47615/callback`.)
+1. **Tasks:** the first time Kaya opens, Settings asks where your tasks live: **TickTick** or **Apple Reminders**. Kaya uses one at a time, and you can switch later.
+   - **Apple Reminders:** click Allow access. Kaya shows open reminders from every list and adds new ones to your default list, or to the list picked under "New reminders go to". Name a list when you ask ("add milk to my Groceries list") and it goes there instead.
+   - **TickTick:** click **Sign in with TickTick**. Your browser opens, you sign in to your own TickTick account and approve Kaya, and you're connected (the token is stored in your Keychain). This button appears when the build has built-in app keys (see *TickTick app keys* below). "Other ways to connect" (or a build without keys) lets you paste a TickTick API key (TickTick → Settings → Account → API Token) or use your own developer app's Client ID & Secret with the redirect URL `http://localhost:47615/callback`.
 2. **Calendar:** TickTick's public API only exposes tasks, so meetings come from Apple Calendar (any account synced to this Mac). Allow access when asked.
 3. **Launch at login:** toggle it in Settings.
 
@@ -23,6 +25,17 @@ Once per day, which starts at 4am. She briefs you on whichever happens first: lo
 ```
 Requires the Xcode Command Line Tools (Swift 5.9+), macOS 14+. On-device requests are only compiled in with the macOS 26 SDK (Xcode 26), and only run on macOS 26+ with Apple Intelligence on.
 `Kaya --render-preview <dir>` writes PNGs of every mood and a sample briefing.
+
+### TickTick app keys
+
+The one-click sign-in uses one TickTick developer app (redirect URL `http://localhost:47615/callback`). Its keys are kept out of this public repo: `build.sh` reads them from `~/.config/kaya/ticktick.env` (or the file named by `KAYA_TICKTICK_KEYS`) and compiles them in:
+
+```
+TICKTICK_CLIENT_ID=...
+TICKTICK_CLIENT_SECRET=...
+```
+
+Anyone with the built app could extract the secret, so only share builds with people you trust. If it leaks, reset the secret in the TickTick Developer Center and rebuild.
 
 ## Talking to Kaya (Hermes)
 
@@ -35,19 +48,19 @@ She shows the reply and reads it aloud.
 - Speech is recognised **on this Mac**. Kaya won't listen if on-device recognition isn't available.
   Only what follows the wake word goes to Hermes.
 - Kaya's chats use Hermes's default model (currently Claude Haiku).
-- Kaya sends a short context line with each question: the time, today's open TickTick tasks and today's events.
+- Kaya sends a short context line with each question: the time, today's open tasks and today's events.
   This lets Hermes answer "what's on my plate?" questions.
 
 ### Adding tasks and reminders
-Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and Kaya adds it to your TickTick Inbox.
-Hermes can't reach TickTick itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key.
-A timed task gets a TickTick reminder at its due time, and an all-day one at 9am that day.
+Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and Kaya adds it to your TickTick Inbox or your Reminders list.
+Hermes can't reach your task app itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key or Reminders access.
+In TickTick a timed task gets a reminder at its due time, and an all-day one at 9am that day. In Reminders a timed one alerts at its due time and an all-day one gets Reminders' usual all-day notification.
 If the add fails, or Hermes answers without asking Kaya to add anything, Kaya says so in red in the chat.
 
 ### Simple requests stay on your Mac
 On macOS 26 or later with Apple Intelligence on, Kaya uses Apple's on-device model (Foundation Models) to handle simple requests herself, without Hermes:
-- **Add:** "remind me to call mom tomorrow at 5" adds it straight to TickTick.
-- **Check:** "what's on today?", "anything overdue?", "what do I have Friday?", "what's in my inbox?" reads TickTick (undated tasks included).
+- **Add:** "remind me to call mom tomorrow at 5" adds it straight to TickTick or Reminders.
+- **Check:** "what's on today?", "anything overdue?", "what do I have Friday?", "what's in my inbox?" reads your tasks (undated ones included).
 - **Complete:** "mark call mom as done" finds the task and asks "Mark *Call mom* as done?" first. If a few tasks fit, she lists them and asks which one.
 - **Quick questions:** small talk, the date or time, simple math and conversions, word meanings and well-known facts are answered by Apple's model in Kaya's voice. If it isn't confident, or the question needs live information, it goes to Hermes.
 - **Weather:** "what's the weather?", "do I need an umbrella tomorrow?", "weather in Montreal on Friday" are answered from [Open-Meteo](https://open-meteo.com) (free, no key; weather data by Open-Meteo.com, CC BY 4.0) in °C and km/h. Your home city is set in Settings → Weather (Toronto by default), and the morning briefing adds a one-line forecast.

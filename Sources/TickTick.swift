@@ -90,6 +90,18 @@ final class TickTickClient: @unchecked Sendable {
         }
     }
 
+    /// True when build.sh baked in Ani's TickTick app keys (from ~/.config/kaya/ticktick.env),
+    /// so Settings can offer a one-click "Sign in with TickTick".
+    static var hasBuiltInKeys: Bool {
+        !BuiltInTickTick.clientID.isEmpty && !BuiltInTickTick.secret.isEmpty
+    }
+
+    /// One-click sign-in with the built-in app keys: the user just signs in to their own TickTick account.
+    @MainActor
+    func signIn() async throws {
+        try await connect(clientID: BuiltInTickTick.clientID, secret: BuiltInTickTick.secret)
+    }
+
     // OAuth: open the browser, catch the redirect on localhost, swap the code for a token.
     @MainActor
     func connect(clientID: String, secret: String) async throws {

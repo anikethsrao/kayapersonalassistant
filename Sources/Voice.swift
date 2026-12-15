@@ -405,18 +405,19 @@ final class VoiceController: NSObject, ObservableObject {
         do {
             let raw = try await Hermes.ask(prompt(for: said, spoken: spoken))
             let (text, adds) = KayaActions.extract(from: raw)
+            let app = store?.taskAppName ?? "your task app"
             var reply = Hermes.plain(text)
             var problem: String?
             if !adds.isEmpty {
                 if let store { problem = await store.addTasks(adds) }
-                else { problem = "I couldn't reach TickTick to add that." }
-                if reply.isEmpty {
-                    reply = adds.count == 1 ? "Added “\(adds[0].title)” to TickTick." : "Added \(adds.count) tasks to TickTick."
+                else { problem = "I couldn't reach your task app to add that." }
+                if reply.isEmpty && problem == nil {
+                    reply = adds.count == 1 ? "Added “\(adds[0].title)” to \(app)." : "Added \(adds.count) tasks to \(app)."
                 }
             } else if KayaActions.looksLikeAddRequest(said) {
-                problem = "Heads up: nothing was added to TickTick. Try asking me again."
+                problem = "Heads up: nothing was added to \(app). Try asking me again."
             }
-            lines.append(ChatLine(fromUser: false, text: reply))
+            if !reply.isEmpty { lines.append(ChatLine(fromUser: false, text: reply)) }
             if let problem { lines.append(ChatLine(fromUser: false, text: problem, isError: true)) }
             trim()
             store?.hop()
@@ -437,7 +438,7 @@ final class VoiceController: NSObject, ObservableObject {
         ctx.append("Now: \(Date().formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute())).")
         if let s = store {
             let fmt: ([KTask]) -> String = { $0.prefix(8).map(\.title).joined(separator: "; ") }
-            if !s.openOverdue.isEmpty { ctx.append("Overdue TickTick tasks: \(fmt(s.openOverdue)).") }
+            if !s.openOverdue.isEmpty { ctx.append("Overdue \(s.taskAppName) tasks: \(fmt(s.openOverdue)).") }
             if !s.openToday.isEmpty { ctx.append("Due today: \(fmt(s.openToday)).") }
             let ev = s.upcomingEvents.prefix(6).map { $0.isAllDay ? "\($0.title) (all day)" : "\(Fmt.time($0.start)) \($0.title)" }
             if !ev.isEmpty { ctx.append("Calendar today: \(ev.joined(separator: "; ")).") }
@@ -447,7 +448,7 @@ final class VoiceController: NSObject, ObservableObject {
             : "They typed this in Kaya's chat bubble. Keep it brief and plain text, no markdown."
         return """
         [You're answering through Kaya, the user's little desktop-pet assistant on their Mac. \(how) \
-        \(KayaActions.instructions) \
+        \(KayaActions.instructions(app: store?.taskAppName ?? "task app")) \
         Context — \(ctx.joined(separator: " "))]
 
         \(said)
