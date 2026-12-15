@@ -63,6 +63,7 @@ On macOS 26 or later with Apple Intelligence on, Kaya uses Apple's on-device mod
 - **Check:** "what's on today?", "anything overdue?", "what do I have Friday?", "what's in my inbox?" reads your tasks (undated ones included).
 - **Complete:** "mark call mom as done" finds the task and asks "Mark *Call mom* as done?" first. If a few tasks fit, she lists them and asks which one.
 - **Quick questions:** small talk, the date or time, simple math and conversions, word meanings and well-known facts are answered by Apple's model in Kaya's voice. If it isn't confident, or the question needs live information, it goes to Hermes.
+- **Weather:** "what's the weather?", "do I need an umbrella tomorrow?", "weather in Montreal on Friday" are answered from [Open-Meteo](https://open-meteo.com) (free, no key; weather data by Open-Meteo.com, CC BY 4.0) in °C and km/h. Your home city is set in Settings → Weather (Toronto by default), and the morning briefing adds a one-line forecast.
 
 Anything else, anything the model isn't sure about, and every Mac without Apple Intelligence goes to Hermes as before.
 These turns don't appear in Hermes's conversation memory.

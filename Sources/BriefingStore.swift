@@ -55,6 +55,11 @@ final class BriefingStore: ObservableObject {
     @Published var bubbleVisible = false
     @Published var hopStart: Double = -100
     @Published var chatMode = false          // bubble shows the Hermes chat instead of the briefing
+    @Published var weatherLine: String?       // "Outside it's 2° and cloudy…", from Open-Meteo
+    private var weatherGen = 0
+    private var weatherCity = ""
+    private var weatherAt = Date.distantPast
+    private var weatherTask: Task<Void, Never>?
     @Published var voiceMood: PetMood?       // set while Kaya is listening / thinking / talking
 
     let ticktick = TickTickClient()
@@ -215,6 +220,14 @@ final class BriefingStore: ObservableObject {
     }
 
     var speech: String {
+        let base = briefingSpeech
+        // Never speak a line fetched for a different home city than the one set now.
+        guard let w = weatherLine, weatherCity == Weather.homeCity,
+              Date().timeIntervalSince(weatherAt) < 3 * 3600, lastUpdated != nil else { return base }
+        return base + " " + w
+    }
+
+    private var briefingSpeech: String {
         if isLoading && lastUpdated == nil { return "Hang on, sniffing through your day…" }
         if !ttConnected && events.isEmpty {
             return backend == nil
@@ -250,6 +263,21 @@ final class BriefingStore: ObservableObject {
         isLoading = true
         errorText = nil
         defer { isLoading = false; lastUpdated = Date() }
+
+        // Only the newest fetch may set the line, and a changed home city drops the old line at once.
+        weatherGen += 1
+        let gen = weatherGen, city = Weather.homeCity
+        if city != weatherCity { weatherLine = nil; weatherCity = city }
+        weatherTask?.cancel()
+        weatherTask = Task {
+            let line = await Weather.briefingLine(city: city)
+            guard gen == weatherGen else { return }
+            if let line {
+                weatherLine = line; weatherAt = Date()
+            } else if Date().timeIntervalSince(weatherAt) > 3 * 3600 {
+                weatherLine = nil       // a failed fetch keeps a recent forecast, but not a stale one
+            }
+        }
 
         if UserDefaults.standard.bool(forKey: "useCalendar") {
             if calendar.undecided { _ = await calendar.requestAccess() }
