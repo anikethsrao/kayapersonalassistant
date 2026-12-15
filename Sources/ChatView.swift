@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatPanel: View {
     @ObservedObject var voice: VoiceController
     @ObservedObject var store: BriefingStore
+    @ObservedObject var layout: BubbleLayout
     var actions: BubbleActions
     @State private var draft = ""
     @AppStorage("voiceWake") private var wakeOn = true
@@ -20,8 +21,10 @@ struct ChatPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !voice.lines.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(voice.lines.suffix(6)) { line in ChatBubbleRow(line: line) }
+                CappedScroll(layout: layout, follow: voice.lines.last?.id) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(voice.lines.suffix(6)) { line in ChatBubbleRow(line: line).id(line.id) }
+                    }
                 }
             }
             status

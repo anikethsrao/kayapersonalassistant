@@ -17,6 +17,8 @@ struct SettingsView: View {
     @State private var note: String?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var calStatus = EKEventStore.authorizationStatus(for: .event)
+    @State private var remStatus = EKEventStore.authorizationStatus(for: .reminder)
+    @AppStorage(RemindersClient.targetListKey) private var remindersListID = ""
     @AppStorage("useCalendar") private var useCalendar = true
     @AppStorage("greetOnUnlock") private var greetOnUnlock = true
     @AppStorage("lookaheadDays") private var lookaheadDays = 7
@@ -37,7 +39,7 @@ struct SettingsView: View {
                 }
             }
 
-            card("TickTick", icon: "checklist") { ticktick }
+            card("Tasks", icon: "checklist") { tasksCard }
             card("Calendar", icon: "calendar") { calendar }
             card("Voice & Hermes", icon: "waveform") { voiceCard }
             card("Behaviour", icon: "sparkles") { behaviour }
@@ -47,6 +49,88 @@ struct SettingsView: View {
     }
 
     // MARK: sections
+
+    @ViewBuilder private var tasksCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Where do your tasks live?")
+                .font(.system(size: 12.5, weight: .semibold))
+            Picker("Tasks", selection: Binding<TaskBackend?>(
+                get: { store.backend },
+                set: { if let b = $0 { note = nil; store.setBackend(b) } }
+            )) {
+                ForEach(TaskBackend.allCases) { Text($0.settingsLabel).tag(Optional($0)) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            switch store.backend {
+            case .ticktick:
+                ticktick
+            case .reminders:
+                remindersSetup
+            case nil:
+                Text("Kaya uses one at a time. You can switch here later.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var remindersSetup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch remStatus {
+            case .fullAccess:
+                Label("Connected. Kaya shows reminders from all your lists and can tick them off.",
+                      systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(K.teal)
+                    .fixedSize(horizontal: false, vertical: true)
+                Picker("New reminders go to", selection: Binding(
+                    // A saved list that was deleted or made read-only shows (and acts) as the default.
+                    get: { store.reminders.lists.contains { $0.calendarIdentifier == remindersListID && $0.allowsContentModifications }
+                           ? remindersListID : "" },
+                    set: { remindersListID = $0 })) {
+                    Text("Default list" + (store.reminders.defaultListName.map { " (\($0))" } ?? "")).tag("")
+                    ForEach(store.reminders.lists.filter(\.allowsContentModifications), id: \.calendarIdentifier) {
+                        Text($0.title).tag($0.calendarIdentifier)
+                    }
+                }
+                Text("Name a list when you ask (“add milk to my Groceries list”) and it goes there instead.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            case .notDetermined:
+                HStack {
+                    Text("Kaya needs your OK to see your reminders.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Allow access") {
+                        Task {
+                            _ = await store.reminders.requestAccess()
+                            remStatus = EKEventStore.authorizationStatus(for: .reminder)
+                            await store.refresh()
+                            if store.ttConnected { store.hop() }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(K.fur)
+                }
+            default:
+                HStack {
+                    Text("Access to Reminders is off.").foregroundStyle(K.coral)
+                    Spacer()
+                    Button("Open Privacy Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!)
+                    }
+                }
+            }
+        }
+        .font(.system(size: 12.5))
+        .onAppear { remStatus = EKEventStore.authorizationStatus(for: .reminder) }
+        .onReceive(store.$ttConnected) { _ in remStatus = EKEventStore.authorizationStatus(for: .reminder) }
+        // Coming back from System Settings after turning access on.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            let now = EKEventStore.authorizationStatus(for: .reminder)
+            if now != remStatus {
+                remStatus = now
+                Task { await store.refresh() }
+            }
+        }
+    }
 
     @ViewBuilder private var ticktick: some View {
         if store.ttConnected {
@@ -177,7 +261,7 @@ struct SettingsView: View {
     @ViewBuilder private var calendar: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Include today's events from Apple Calendar", isOn: $useCalendar)
-            Text("Any calendar synced to this Mac (iCloud, Google, Exchange…) shows up. TickTick's API only exposes tasks, so this is how Kaya sees your meetings.")
+            Text("Any calendar synced to this Mac (iCloud, Google, Exchange…) shows up. This is how Kaya sees your meetings.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if useCalendar {
                 HStack {

@@ -26,6 +26,10 @@
 	<string>Kaya reads today's events so she can brief you each morning.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Kaya reads today's events so she can brief you each morning.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Kaya shows your reminders in her briefing, adds the ones you ask for, and ticks them off when you're done.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Kaya shows your reminders in her briefing, adds the ones you ask for, and ticks them off when you're done.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
