@@ -1,9 +1,12 @@
 import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 /// Which AI answers Kaya's chats. Simple requests still go to Apple's on-device model first;
 /// everything else goes to the brain picked in Settings ("brain").
 enum BrainKind: String, CaseIterable, Identifiable {
-    case hermes, claude, gemini, openrouter
+    case hermes, apple, claude, gemini, openrouter
 
     var id: String { rawValue }
     static let storageKey = "brain"
@@ -15,13 +18,17 @@ enum BrainKind: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .hermes: return "Hermes"
+        case .apple: return "Apple"
         case .claude: return "Claude"
         case .gemini: return "Gemini"
         case .openrouter: return "OpenRouter"
         }
     }
 
+    /// Answered by Kaya herself with the memory kept on this Mac (everything but Hermes).
     var isCloud: Bool { self != .hermes }
+    /// Needs the user's API key.
+    var needsKey: Bool { self == .claude || self == .gemini || self == .openrouter }
 
     /// Keychain account for this provider's API key.
     var keyAccount: String { "brainKey.\(rawValue)" }
@@ -33,7 +40,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
         switch self {
         case .claude: return "claude-haiku-5-5"
         case .gemini: return "gemini-flash-lite-latest"
-        case .openrouter, .hermes: return ""
+        case .openrouter, .hermes, .apple: return ""
         }
     }
 
@@ -42,7 +49,7 @@ enum BrainKind: String, CaseIterable, Identifiable {
         case .claude: return URL(string: "https://console.anthropic.com/settings/keys")
         case .gemini: return URL(string: "https://aistudio.google.com/apikey")
         case .openrouter: return URL(string: "https://openrouter.ai/settings/keys")
-        case .hermes: return nil
+        case .hermes, .apple: return nil
         }
     }
 
@@ -76,6 +83,7 @@ struct BrainTurn: Codable, Equatable {
 enum CloudBrain {
     enum Failure: LocalizedError {
         case noKey(BrainKind), badKey(BrainKind), noModel, http(BrainKind, Int, String), empty(BrainKind), refused(BrainKind)
+        case appleUnavailable, apple(String)
         var errorDescription: String? {
             switch self {
             case .noKey(let b): return "Add your \(b.label) API key in Settings → Brain."
@@ -86,6 +94,8 @@ enum CloudBrain {
                 return msg.isEmpty ? "\(b.label) couldn't answer that (error \(code))." : "\(b.label): \(msg)"
             case .empty(let b): return "\(b.label) sent back an empty answer."
             case .refused(let b): return "\(b.label) declined to answer that one."
+            case .appleUnavailable: return "Apple's on-device model isn't available on this Mac. It needs macOS 26 with Apple Intelligence on. Pick another brain in Settings → Brain."
+            case .apple(let why): return why.isEmpty ? "Apple's model couldn't answer that." : "Apple's model couldn't answer that: \(why)"
             }
         }
     }
@@ -110,13 +120,14 @@ enum CloudBrain {
         lock.lock(); keyCache[b] = v; lock.unlock()
     }
 
-    static func hasKey(_ b: BrainKind) -> Bool { key(b) != nil }
+    static func hasKey(_ b: BrainKind) -> Bool { !b.needsKey || key(b) != nil }
 
     // MARK: Asking
 
     /// `history` is the earlier conversation (oldest first); `user` is the new message.
     static func ask(_ b: BrainKind, system: String, history: [BrainTurn], user: String,
                     maxTokens: Int = 2048) async throws -> String {
+        if b == .apple { return try await AppleBrain.ask(system: system, history: history, user: user) }
         guard let key = key(b) else { throw Failure.noKey(b) }
         var model = b.model
         if model.isEmpty, b == .openrouter {
@@ -177,7 +188,7 @@ enum CloudBrain {
             let msg = ((obj["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])
             return try nonEmpty(msg?["content"] as? String ?? "", b)
 
-        case .hermes:
+        case .hermes, .apple:
             return try await Hermes.ask(system + "\n\n" + user)
         }
     }
@@ -258,7 +269,7 @@ enum CloudBrain {
             }
             return priced.sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.id < $1.0.id }.map(\.0)
 
-        case .hermes:
+        case .hermes, .apple:
             return []
         }
     }
@@ -272,7 +283,7 @@ enum CloudBrain {
             var req = request("https://openrouter.ai/api/v1/key", method: "GET")
             req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             _ = try await send(req, b)
-        case .hermes: break
+        case .hermes, .apple: break
         }
     }
 
@@ -306,5 +317,35 @@ enum CloudBrain {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { throw Failure.empty(b) }
         return t
+    }
+}
+
+/// Apple's on-device model (Foundation Models, macOS 26+): free and private, nothing leaves the Mac.
+/// Its context is small (about 4,000 tokens), so it gets only the last few messages and a trimmed memory.
+enum AppleBrain {
+    static var isAvailable: Bool { LocalIntents.isAvailable }
+
+    static func ask(system: String, history: [BrainTurn], user: String) async throws -> String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
+            let past = history.suffix(6)
+                .map { "\($0.role == "user" ? "User" : "You"): \(String($0.text.prefix(500)))" }
+                .joined(separator: "\n")
+            let prompt = past.isEmpty ? user
+                : "Recent conversation:\n\(past)\n\nThe user's new message:\n\(user)"
+            let session = LanguageModelSession(instructions: String(system.prefix(5000)))
+            do {
+                let r = try await session.respond(to: prompt)
+                let text = r.content.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { throw CloudBrain.Failure.empty(.apple) }
+                return text
+            } catch let e as CloudBrain.Failure {
+                throw e
+            } catch {
+                throw CloudBrain.Failure.apple(error.localizedDescription)
+            }
+        }
+        #endif
+        throw CloudBrain.Failure.appleUnavailable
     }
 }

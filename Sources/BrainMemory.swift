@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Kaya remembers for the cloud brains, kept on this Mac in
+/// What Kaya remembers for the brains other than Hermes (Apple's model, Claude, Gemini, OpenRouter), kept on this Mac in
 /// ~/Library/Application Support/Kaya/memory.json. Claude, Gemini and OpenRouter forget everything
 /// between requests, so this goes along with each message:
 ///   - recent chat: the last `keepTurns` messages, word for word
@@ -83,7 +83,9 @@ final class BrainMemory: ObservableObject {
         folding = true
         defer { folding = false }
         let old = Array(data.turns.prefix(data.turns.count - Self.keepTurns))
-        let transcript = old.map { "\($0.role == "user" ? "User" : "Kaya"): \($0.text)" }.joined(separator: "\n")
+        // Apple's model has a small context, so it gets shortened messages.
+        let cap = brain == .apple ? 300 : 4000
+        let transcript = old.map { "\($0.role == "user" ? "User" : "Kaya"): \(String($0.text.prefix(cap)))" }.joined(separator: "\n")
         let system = """
         You keep the memory of Kaya, a desktop pet assistant. Reply with only a JSON object, no other text: \
         {"summary": "...", "notes": ["...", "..."]}. \

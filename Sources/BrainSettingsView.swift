@@ -29,7 +29,11 @@ struct BrainSettings: View {
             Text("Quick things (adding, checking and finishing tasks, simple questions, weather) are still handled on this Mac by Apple's model when it can. Everything else goes to the brain you pick here.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
-            if brain == .hermes { hermes } else { cloud }
+            switch brain {
+            case .hermes: hermes
+            case .apple: apple
+            default: cloud
+            }
 
             Divider().padding(.vertical, 2)
             memorySection
@@ -56,6 +60,20 @@ struct BrainSettings: View {
             TextField("Kaya", text: $hermesSession).textFieldStyle(.roundedBorder).frame(width: 140)
             Spacer()
         }
+    }
+
+    // MARK: Apple
+
+    @ViewBuilder private var apple: some View {
+        if AppleBrain.isAvailable {
+            Label("Apple's on-device model is ready on this Mac", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(K.teal)
+        } else {
+            Label("Not available here: it needs macOS 26 with Apple Intelligence on.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(K.coral)
+        }
+        Text("Free and private: nothing you say leaves your Mac. It's the least smart option and has a small memory, so it sees only your last few messages plus your notes, and it's best for short chats.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Cloud
@@ -159,7 +177,7 @@ struct BrainSettings: View {
             Button("Forget everything") { memory.forgetAll() }
                 .disabled(memory.data.turns.isEmpty && memory.data.notes.isEmpty && memory.data.summary.isEmpty)
         }
-        Text("Kept on this Mac for Claude, Gemini and OpenRouter: the last \(BrainMemory.keepTurns) messages, a short summary of older chats, and notes about you. Hermes keeps its own memory too.")
+        Text("Kept on this Mac for Apple, Claude, Gemini and OpenRouter: the last \(BrainMemory.keepTurns) messages, a short summary of older chats, and notes about you. Hermes keeps its own memory too.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("\(memory.data.turns.count) recent messages · \(memory.data.notes.count) notes")
             .font(.caption).foregroundStyle(.secondary)
@@ -198,7 +216,7 @@ struct BrainSettings: View {
         note = nil
         keyDraft = ""
         search = ""
-        guard brain.isCloud else { return }
+        guard brain.needsKey else { return }
         hasKey = CloudBrain.hasKey(brain)
         model = brain.model
         models = []

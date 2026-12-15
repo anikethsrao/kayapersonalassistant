@@ -52,7 +52,7 @@ She shows the reply and reads it aloud.
   This lets Hermes answer "what's on my plate?" questions.
 
 ### Picking Kaya's brain (Settings → Brain)
-Hermes is the default. You can switch to a cloud model with your own API key instead:
+Hermes is the default. You can pick **Apple** (the on-device model: free, private and nothing leaves your Mac, but the least smart, and it sees only the last 6 messages plus your notes), or a cloud model with your own API key:
 - **Claude** (Anthropic), **Gemini** (Google) or **OpenRouter** (one key for Claude, Gemini, GPT, Llama and more).
 - Paste the key in Settings → Brain. It's checked, then stored in your Keychain and only sent to that provider.
 - The model list is sorted cheapest first, and the cheapest is used until you pick another
@@ -60,7 +60,7 @@ Hermes is the default. You can switch to a cloud model with your own API key ins
   OpenRouter lists every model it offers, with a search box to find one by name.
 - OpenRouter can be limited to providers that don't store or train on your messages (on by default).
 
-Cloud models forget everything between requests, so Kaya keeps the memory on your Mac in
+Apple's model and the cloud models forget everything between requests, so Kaya keeps the memory on your Mac in
 `~/Library/Application Support/Kaya/memory.json` and sends it along with each message:
 - **Recent chat:** the last 20 messages, word for word.
 - **Summary:** once there are 30, the oldest are folded into a short summary (under 1,500 characters) that's rewritten as it grows.
