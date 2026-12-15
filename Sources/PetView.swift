@@ -4,6 +4,10 @@ import SwiftUI
 enum KayaRenderer {
 
     static func draw(_ context: GraphicsContext, size: CGSize, pose: KayaPose) {
+        if pose.character != .kaya {
+            CharacterRenderer.draw(context, size: size, pose: pose)
+            return
+        }
         var ctx = context
         let s = min(size.width, size.height) / 120
         ctx.translateBy(x: (size.width - 120 * s) / 2, y: (size.height - 120 * s) / 2)
@@ -327,13 +331,14 @@ enum KayaRenderer {
     }
 }
 
-/// Static Kaya, for settings and icons.
+/// Static Kaya, for settings and icons. Draws the chosen character unless one is given.
 struct KayaStill: View {
     var mood: PetMood = .idle
     var t: Double = 1.0
+    var character: PetCharacter? = nil
     var body: some View {
         Canvas { ctx, size in
-            KayaRenderer.draw(ctx, size: size, pose: KayaPose(t: t, mood: mood))
+            KayaRenderer.draw(ctx, size: size, pose: KayaPose(t: t, mood: mood, character: character ?? .current))
         }
     }
 }

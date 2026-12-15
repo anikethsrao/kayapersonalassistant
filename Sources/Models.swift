@@ -32,6 +32,12 @@ struct KayaPose {
     var mood: PetMood
     var hop: Double = 0      // 0 = not hopping, (0,1) = hop progress
     var badge: Int = 0
+    var character: PetCharacter = .kaya
+    var heat: Double = 0         // Spark/Bolt: 0 = nothing due soon … 1 = due in about 30 minutes
+    var overdue: Bool = false    // Spark/Bolt turn red
+    var sparkColor: UInt32 = CharacterColors.spark
+    var boltShell: UInt32 = CharacterColors.boltShell
+    var boltLights: UInt32 = CharacterColors.boltLights
 }
 
 // MARK: - Palette

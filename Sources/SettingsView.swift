@@ -27,11 +27,17 @@ struct SettingsView: View {
     @AppStorage("hermesSession") private var hermesSession = "Kaya"
     @AppStorage("voiceID") private var voiceID = KokoroVoices.defaultID
     @AppStorage("weatherCity") private var weatherCity = "Toronto"
+    @AppStorage(PetCharacter.storageKey) private var characterID = PetCharacter.kaya.rawValue
+    @AppStorage(CharacterColors.sparkKey) private var sparkColor = CharacterColors.sparkDefault
+    @AppStorage(CharacterColors.boltShellKey) private var boltShell = CharacterColors.boltShellDefault
+    @AppStorage(CharacterColors.boltLightsKey) private var boltLights = CharacterColors.boltLightsDefault
+
+    private var character: PetCharacter { PetCharacter(rawValue: characterID) ?? .kaya }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
-                KayaStill(mood: .happy).frame(width: 72, height: 72)
+                KayaStill(mood: .happy, character: character).frame(width: 72, height: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Kaya").font(.system(size: 24, weight: .heavy, design: .rounded))
                     Text("Your first-thing-in-the-morning lookout.")
@@ -42,6 +48,7 @@ struct SettingsView: View {
 
             card("Tasks", icon: "checklist") { tasksCard }
             card("Calendar", icon: "calendar") { calendar }
+            card("Character", icon: "pawprint") { characterCard }
             card("Voice & Hermes", icon: "waveform") { voiceCard }
             card("Weather", icon: "cloud.sun") { weatherCard }
             card("Behaviour", icon: "sparkles") { behaviour }
@@ -311,8 +318,13 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Speak replies out loud", isOn: $voiceSpeak)
             HStack {
-                Text("Kaya's voice")
+                Text("Voice")
                 Picker("", selection: $voiceID) {
+                    Section("Character voices · Kokoro") {
+                        ForEach(KokoroVoices.characterVoices, id: \.id) { v in
+                            Text(v.label).tag(v.id)
+                        }
+                    }
                     Section("On this Mac · Kokoro") {
                         ForEach(KokoroVoices.all, id: \.id) { v in
                             Text(v.label).tag("kokoro:" + v.id)
@@ -357,6 +369,75 @@ struct SettingsView: View {
             }
             .font(.system(size: 12.5))
         }
+    }
+
+    @ViewBuilder private var characterCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                ForEach(PetCharacter.allCases) { ch in
+                    Button { choose(ch) } label: {
+                        VStack(spacing: 0) {
+                            CharacterTile(character: ch, sparkColor: sparkColor, boltShell: boltShell, boltLights: boltLights)
+                                .frame(width: 58, height: 58)
+                            Text(ch.name).font(.system(size: 11, weight: .semibold, design: .rounded))
+                        }
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 10)
+                            .fill(ch == character ? K.teal.opacity(0.14) : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(ch == character ? K.teal : Color.secondary.opacity(0.2), lineWidth: ch == character ? 2 : 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(ch.name) · \(ch.kind)")
+                }
+            }
+            Text("Picking a character also switches to their voice. You can choose a different voice under Voice & Hermes.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if character == .spark {
+                swatchRow("Colour", CharacterColors.sparkPresets.map { ($0.name, $0.color, $0.color) },
+                          selected: { $0.1 == sparkColor }) { sparkColor = $0.1 }
+            }
+            if character == .bolt {
+                swatchRow("Colours", CharacterColors.boltPresets.map { ($0.name, $0.shell, $0.lights) },
+                          selected: { $0.1 == boltShell && $0.2 == boltLights }) { boltShell = $0.1; boltLights = $0.2 }
+            }
+            if character.reactsToDueTimes {
+                Text("\(character.name) warms to amber as your next task gets close (from about 3 hours out) and turns red when something is overdue.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func swatchRow(_ title: String, _ items: [(String, Int, Int)], selected: @escaping ((String, Int, Int)) -> Bool,
+                           pick: @escaping ((String, Int, Int)) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 12.5))
+            ForEach(items.indices, id: \.self) { i in
+                let item = items[i]
+                Button { pick(item) } label: {
+                    ZStack {
+                        Circle().fill(Color(hex: UInt32(item.1)))
+                        if item.2 != item.1 {
+                            Circle().fill(Color(hex: UInt32(item.2))).frame(width: 8, height: 8)
+                        }
+                    }
+                    .frame(width: 20, height: 20)
+                    .overlay(Circle().strokeBorder(selected(item) ? K.ink : Color.secondary.opacity(0.35),
+                                                   lineWidth: selected(item) ? 2.5 : 1))
+                }
+                .buttonStyle(.plain)
+                .help(item.0)
+            }
+            Spacer()
+        }
+    }
+
+    private func choose(_ ch: PetCharacter) {
+        guard ch != character else { return }
+        characterID = ch.rawValue
+        voiceID = ch.defaultVoiceID      // onChange(of: voiceID) plays a sample in the new voice
     }
 
     @ViewBuilder private var weatherCard: some View {
@@ -410,7 +491,9 @@ struct SettingsView: View {
     // MARK: helpers
 
     private func previewVoice() {
-        Speaker.shared.speak(KayaVoice.sample, voiceID: voiceID)
+        let sample = character == .kaya ? KayaVoice.sample
+            : KayaVoice.sample.replacingOccurrences(of: "I'm Kaya", with: "I'm \(character.name)")
+        Speaker.shared.speak(sample, voiceID: voiceID)
     }
 
     private func connectWithKey() {
@@ -497,5 +580,22 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.04)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+    }
+}
+
+/// A character drawn with colours passed in, so the picker updates as soon as a colour changes.
+private struct CharacterTile: View {
+    var character: PetCharacter
+    var sparkColor: Int
+    var boltShell: Int
+    var boltLights: Int
+    var body: some View {
+        Canvas { ctx, size in
+            var pose = KayaPose(t: 1.0, mood: .idle, character: character)
+            pose.sparkColor = UInt32(sparkColor)
+            pose.boltShell = UInt32(boltShell)
+            pose.boltLights = UInt32(boltLights)
+            KayaRenderer.draw(ctx, size: size, pose: pose)
+        }
     }
 }

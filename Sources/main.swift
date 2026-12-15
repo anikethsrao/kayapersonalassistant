@@ -21,7 +21,7 @@ enum Render {
         ZStack {
             RoundedRectangle(cornerRadius: 230, style: .continuous).fill(K.paper)
             RoundedRectangle(cornerRadius: 230, style: .continuous).strokeBorder(K.ink, lineWidth: 36)
-            KayaStill(mood: .happy, t: 0.3).padding(110).offset(y: 20)
+            KayaStill(mood: .happy, t: 0.3, character: .kaya).padding(110).offset(y: 20)
         }
         .padding(90)
     }
@@ -57,6 +57,35 @@ enum Render {
             }
         }
         png(sheet, size: CGSize(width: 860, height: 380), scale: 2, to: dir.appendingPathComponent("moods.png"))
+
+        // Every character in every mood, then Spark and Bolt as a task gets closer.
+        let cast = VStack(alignment: .leading, spacing: 4) {
+            ForEach(PetCharacter.allCases) { ch in
+                HStack(spacing: 6) {
+                    Text(ch.name).font(.system(size: 13, weight: .bold, design: .rounded)).frame(width: 64, alignment: .leading)
+                    ForEach(PetMood.allCases, id: \.self) { m in
+                        Canvas { ctx, size in
+                            KayaRenderer.draw(ctx, size: size, pose: KayaPose(t: 1.0, mood: m, badge: m == .alert ? 2 : 0,
+                                                                            character: ch))
+                        }.frame(width: 110, height: 110)
+                    }
+                }
+            }
+            ForEach([PetCharacter.spark, .bolt]) { ch in
+                HStack(spacing: 6) {
+                    Text("\(ch.name) due").font(.system(size: 13, weight: .bold, design: .rounded)).frame(width: 64, alignment: .leading)
+                    ForEach([0.0, 0.3, 0.75, 1.0, -1], id: \.self) { h in
+                        Canvas { ctx, size in
+                            KayaRenderer.draw(ctx, size: size, pose: KayaPose(t: 1.0, mood: h < 0 ? .alert : .idle,
+                                                                            character: ch, heat: max(0, h), overdue: h < 0))
+                        }.frame(width: 110, height: 110)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(hex: 0xEDE7DF))
+        png(cast, size: CGSize(width: 680, height: 1300), scale: 2, to: dir.appendingPathComponent("characters.png"))
 
         let store = BriefingStore()
         store.loadMock()
@@ -95,7 +124,7 @@ enum Render {
         png(BubbleView(store: unconnected, layout: layout).background(Color(hex: 0x2A3350)),
             size: CGSize(width: 368, height: 260), scale: 2, to: dir.appendingPathComponent("bubble-setup.png"))
 
-        png(SettingsView(store: unconnected).background(Color.white), size: CGSize(width: 480, height: 700),
+        png(SettingsView(store: unconnected).background(Color.white), size: CGSize(width: 480, height: 1250),
             scale: 2, to: dir.appendingPathComponent("settings.png"))
         png(icon, size: CGSize(width: 1024, height: 1024), scale: 0.5, to: dir.appendingPathComponent("icon.png"))
     }

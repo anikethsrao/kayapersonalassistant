@@ -202,9 +202,30 @@ final class BriefingStore: ObservableObject {
 
     func pose(at t: Double) -> KayaPose {
         let p = (t - hopStart) / 1.1
-        return KayaPose(t: t, mood: mood,
-                        hop: (p > 0 && p < 1) ? p : 0,
-                        badge: bubbleVisible ? 0 : remainingCount)
+        var pose = KayaPose(t: t, mood: mood,
+                            hop: (p > 0 && p < 1) ? p : 0,
+                            badge: bubbleVisible ? 0 : remainingCount,
+                            character: .current)
+        if pose.character.reactsToDueTimes {
+            let due = dueSoon()
+            pose.heat = due.heat
+            pose.overdue = due.overdue
+        }
+        return pose
+    }
+
+    /// How close the next timed task due today is: heat rises from 3 hours out (0) to 30 minutes out (0.75)
+    /// and about 0.9 at the due time. Overdue means something from before today, or a timed task whose time has passed.
+    func dueSoon(now: Date = Date()) -> (heat: Double, overdue: Bool) {
+        if !openOverdue.isEmpty { return (0, true) }
+        var heat = 0.0
+        for task in openToday where !task.isAllDay {
+            guard let due = task.due else { continue }
+            let mins = due.timeIntervalSince(now) / 60
+            if mins < 0 { return (0, true) }
+            heat = max(heat, min(1, max(0, (180 - mins) / 200)))
+        }
+        return (heat, false)
     }
 
     func hop() { hopStart = Date().timeIntervalSinceReferenceDate }
