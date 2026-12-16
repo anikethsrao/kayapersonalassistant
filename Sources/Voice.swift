@@ -399,10 +399,7 @@ final class VoiceController: NSObject, ObservableObject {
         // Weather and task actions stay on this Mac (fast, with real data). Simple questions do too only when
         // Apple's model is the brain; any smarter brain gets the conversation.
         let memory = BrainMemory.shared
-        let previous = memory.data.turns.last { $0.role == "user" }
-            .flatMap { Date().timeIntervalSince($0.at) < 600 ? $0.text : nil }
-        if let handled = await local.handle(said, previous: previous,
-                                            quickAnswers: BrainKind.current == .apple, store: store) {
+        if let handled = await local.handle(said, quickAnswers: BrainKind.current == .apple, store: store) {
             lines.append(ChatLine(fromUser: false, text: handled.text, isError: handled.isError))
             // One memory for everything, so the brain sees what Kaya answered herself.
             if !handled.isError {

@@ -3,7 +3,7 @@ import Foundation
 /// Live weather from Open-Meteo (free for personal use, no key; data CC BY 4.0, "Weather data by Open-Meteo.com").
 /// Celsius and km/h. The home city is set in Settings ("weatherCity", Toronto by default).
 enum Weather {
-    struct Place: Codable { let name: String; let latitude: Double; let longitude: Double }
+    struct Place: Codable { let name: String; let latitude: Double; let longitude: Double; var population: Int? }
 
     struct Day { let key: String; let code: Int; let high: Double; let low: Double; let rainChance: Int? }
     struct Forecast {
@@ -123,17 +123,23 @@ enum Weather {
         return f
     }
 
-    private static func geocode(_ name: String) async throws -> Place {
+    /// Whether this names a real town, not just any spot on the map that shares the word.
+    static func isTown(_ name: String) async -> Bool {
+        guard let p = try? await geocode(name, needPopulation: true) else { return false }
+        return (p.population ?? 0) >= 20_000
+    }
+
+    private static func geocode(_ name: String, needPopulation: Bool = false) async throws -> Place {
         let key = name.lowercased()
         let cached = cachedPlace(key)
-        if let cached { return cached }
+        if let cached, !needPopulation || cached.population != nil { return cached }
         var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
         c.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "count", value: "1"),
                         URLQueryItem(name: "language", value: "en"), URLQueryItem(name: "format", value: "json")]
-        struct R: Decodable { struct P: Decodable { let name: String; let latitude: Double; let longitude: Double }; let results: [P]? }
+        struct R: Decodable { struct P: Decodable { let name: String; let latitude: Double; let longitude: Double; let population: Int? }; let results: [P]? }
         let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
         guard let p = r.results?.first else { throw Failure.notFound }
-        let place = Place(name: p.name, latitude: p.latitude, longitude: p.longitude)
+        let place = Place(name: p.name, latitude: p.latitude, longitude: p.longitude, population: p.population)
         store(place, key)
         return place
     }
@@ -154,8 +160,8 @@ enum Weather {
                 let weather_code: Int; let wind_speed_10m: Double
             }
             struct Daily: Decodable {
-                let time: [String]; let weather_code: [Int]
-                let temperature_2m_max: [Double]; let temperature_2m_min: [Double]
+                let time: [String]; let weather_code: [Int?]
+                let temperature_2m_max: [Double?]; let temperature_2m_min: [Double?]
                 let precipitation_probability_max: [Int?]?
             }
             let current: Cur; let daily: Daily
@@ -163,10 +169,12 @@ enum Weather {
         let r = try JSONDecoder().decode(R.self, from: try await get(c.url!))
         let d = r.daily
         let n = min(d.time.count, d.weather_code.count, d.temperature_2m_max.count, d.temperature_2m_min.count)
-        let days: [Day] = (0..<n).map { i in
+        // The last day can be blank for places ahead of UTC; stop there rather than lose the whole forecast.
+        var days: [Day] = []
+        for i in 0..<n {
+            guard let code = d.weather_code[i], let high = d.temperature_2m_max[i], let low = d.temperature_2m_min[i] else { break }
             let rain = d.precipitation_probability_max.flatMap { i < $0.count ? $0[i] : nil }
-            return Day(key: d.time[i], code: d.weather_code[i], high: d.temperature_2m_max[i],
-                       low: d.temperature_2m_min[i], rainChance: rain)
+            days.append(Day(key: d.time[i], code: code, high: high, low: low, rainChance: rain))
         }
         return Forecast(place: p, temp: r.current.temperature_2m, feelsLike: r.current.apparent_temperature,
                         code: r.current.weather_code, wind: r.current.wind_speed_10m, days: days)
