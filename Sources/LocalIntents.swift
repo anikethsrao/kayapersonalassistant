@@ -14,6 +14,135 @@ enum LocalRequest {
 
 enum CheckScope { case today, overdue, tomorrow, week, day, undated, all }
 
+extension LocalRequest {
+    static func check(day: Date) -> LocalRequest {
+        let cal = Calendar.current
+        return cal.isDateInToday(day) ? .check(.today, day: nil)
+            : cal.isDateInTomorrow(day) ? .check(.tomorrow, day: nil) : .check(.day, day: day)
+    }
+}
+
+/// Reads days, places and short follow-ups straight from the user's words. Apple's small model is good at telling
+/// what kind of request it is, but it gets "tomorrow" wrong by a day and makes up cities nobody mentioned.
+enum PlainWords {
+    private static let weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+    private static let dayPattern = "\\b(?:(?:on|for|this)\\s+)?(the day after tomorrow|day after tomorrow|tomorrow|tmrw|today|tonight|right now|now|"
+        + weekdays.joined(separator: "|") + ")\\b"
+    private static let dateWords = "\\d|\\b(today|tonight|now|tomorrow|tmrw|(sun|mon|tues|wednes|thurs|fri|satur)day|next|week|weekend|month|year|"
+        + "day|days|hour|hours|minute|minutes|morning|afternoon|evening|night|noon|midnight|later|soon|eve|christmas|"
+        + "jan(uary)?|feb(ruary)?|march|april|may|june|july|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\\b"
+
+    private static func ranges(_ pattern: String, _ s: String) -> [NSTextCheckingResult] {
+        (try? NSRegularExpression(pattern: pattern, options: .caseInsensitive))?
+            .matches(in: s, range: NSRange(s.startIndex..., in: s)) ?? []
+    }
+
+    /// The one day they named in plain words, and the sentence without it. Nil if there's none, or more than one.
+    static func day(in said: String) -> (date: Date, rest: String)? {
+        let found = ranges(dayPattern, said)
+        guard found.count == 1, let whole = Range(found[0].range, in: said), let r = Range(found[0].range(at: 1), in: said),
+              ranges("\\b(next|last|every|each)\\s+$", String(said[..<whole.lowerBound])).isEmpty else { return nil }
+        let cal = Calendar.current, today = cal.startOfDay(for: Date())
+        let word = said[r].lowercased()
+        let ahead: Int
+        if word.contains("after tomorrow") { ahead = 2 }
+        else if word == "tomorrow" || word == "tmrw" { ahead = 1 }
+        else if let i = weekdays.firstIndex(of: word) { ahead = (i + 1 - cal.component(.weekday, from: today) + 7) % 7 }
+        else { ahead = 0 }
+        var rest = said
+        rest.replaceSubrange(whole, with: " ")
+        return (cal.date(byAdding: .day, value: ahead, to: today)!, rest)
+    }
+
+    /// The model's date (YYYY-MM-DD, maybe with a time), with its day put right when they named one,
+    /// and dropped when they said nothing about a date at all.
+    static func correct(date: String, said: String) -> String {
+        guard date.count >= 10 else { return date }
+        if ranges(dateWords, said).isEmpty { return "" }
+        let date = date.contains("T") ? date : date + clock(in: said)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        guard let d = day(in: said)?.date else {
+            // "January 5" said in December means the next one, unless they gave the year.
+            guard let guess = f.date(from: String(date.prefix(10))), guess < Calendar.current.startOfDay(for: Date()),
+                  ranges("\\b\\d{4}\\b", said).isEmpty,
+                  let next = Calendar.current.date(byAdding: .year, value: 1, to: guess) else { return date }
+            return f.string(from: next) + date.dropFirst(10)
+        }
+        return f.string(from: d) + date.dropFirst(10)
+    }
+
+    /// "at 5", "at 5:30 pm" as "T17:00:00", or empty. Without am or pm, 1 to 7 means the afternoon.
+    private static func clock(in said: String) -> String {
+        let found = ranges("\\bat\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|a\\.m\\.|p\\.m\\.)?(?![\\w:])", said)
+        guard found.count == 1 else { return "" }
+        func part(_ i: Int) -> String { Range(found[0].range(at: i), in: said).map { said[$0].lowercased() } ?? "" }
+        guard var h = Int(part(1)), h < 24, let m = Int(part(2).isEmpty ? "0" : part(2)), m < 60 else { return "" }
+        let half = part(3).first
+        if half == "p", h < 12 { h += 12 } else if half == "a", h == 12 { h = 0 } else if half == nil, (1...7).contains(h) { h += 12 }
+        return String(format: "T%02d:%02d:00", h, m)
+    }
+
+    /// The model's place if they really said it; otherwise the one in their words; otherwise empty (the home city).
+    static func place(_ guess: String, said: String) -> String {
+        let g = guess.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !g.isEmpty, said.range(of: g, options: [.caseInsensitive, .diacriticInsensitive]) != nil { return g }
+        let text = day(in: said)?.rest ?? said
+        guard let m = ranges("\\b(?:in|at|for)\\s+([\\p{L}][\\p{L} .,'’-]*)", text).last, let r = Range(m.range(at: 1), in: text) else { return "" }
+        return placeName(String(text[r])) ?? ""
+    }
+
+    /// A name that could be a city: one to four words, not "me" or "the weekend".
+    private static func placeName(_ s: String) -> String? {
+        let name = s.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let words = name.lowercased().split(separator: " ").map(String.init)
+        let notPlaces: Set = ["i", "me", "my", "you", "your", "we", "us", "our", "it", "its", "that", "this", "these", "those", "them",
+                              "him", "her", "his", "mom", "mum", "dad", "everyone", "someone", "the", "a", "an", "here", "home", "there", "work", "if", "when", "why", "how", "what",
+                              "doing", "going", "some", "any", "next", "now", "later", "to"]
+        guard (1...4).contains(words.count), !notPlaces.contains(words[0]),
+              name.range(of: "^[\\p{L} .,'’-]+$", options: .regularExpression) != nil,
+              ranges(dateWords, name).isEmpty else { return nil }
+        return name
+    }
+
+    /// "How's the weather in Pune tomorrow?", when the model wasn't sure.
+    static func weatherQuestion(_ said: String) -> LocalRequest? {
+        guard said.split(separator: " ").count <= 10,
+              !ranges("^\\s*(how|how's|hows|what|what's|whats|is|will)\\b.*\\b(weather|forecast)\\b|^\\s*(weather|forecast)\\b", said).isEmpty
+        else { return nil }
+        let when = day(in: said)
+        if when == nil, !ranges(dateWords, said).isEmpty { return nil }   // a date only the brain can work out
+        return .weather(day: when?.date, place: place("", said: said))
+    }
+
+    /// "And tomorrow?" on its own only makes sense to whoever answered last.
+    static func isBareFollowUp(_ said: String) -> Bool {
+        if case .check? = followUp(said, to: .check(.today, day: nil)) { return true }
+        return false
+    }
+
+    /// "What about Bengaluru?" or "and tomorrow?" right after Kaya handled `last`: the same request with that part swapped.
+    static func followUp(_ said: String, to last: LocalRequest) -> LocalRequest? {
+        guard let m = ranges("^\\s*(?:(?:and|ok|okay|so)\\b[ ,]*)?(?:(?:what|how)\\s+(?:about|abt)\\s+)?(.+?)[?.! ]*$", said).first,
+              let r = Range(m.range(at: 1), in: said),
+              !ranges("^\\s*(and|(?:(and|ok|okay|so)[ ,]+)?(what|how)\\s+(about|abt))\\b", said).isEmpty else { return nil }
+        let text = String(said[r])
+        let when = day(in: text)
+        let left = (when?.rest ?? text).replacingOccurrences(of: "^\\s*(in|for|at|on)\\b", with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        switch last {
+        case .weather(let day, let place):
+            if left.isEmpty { return when.map { .weather(day: $0.date, place: place) } }
+            return placeName(left).map { .weather(day: when?.date ?? day, place: $0) }
+        case .check:
+            return left.isEmpty ? when.map { .check(day: $0.date) } : nil
+        default:
+            return nil
+        }
+    }
+}
+
 /// Uses Apple's on-device model (Foundation Models, macOS 26+) to spot simple requests:
 /// add a task or reminder, check tasks, complete a task, or a quick question it can answer itself. Anything else, anything the model isn't
 /// sure about, and every Mac without Apple Intelligence returns nil, which means "ask Hermes".
@@ -29,14 +158,15 @@ enum LocalIntents {
 
     static func understand(_ said: String) async -> LocalRequest? {
         let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 240 else { return nil }
+        guard !text.isEmpty, text.count <= 240, !PlainWords.isBareFollowUp(text) else { return nil }
         #if canImport(FoundationModels)
         if #available(macOS 26.0, *), SystemLanguageModel.default.isAvailable {
             // The on-device model usually answers in well under a second; don't let a stall hold up Hermes.
-            return await withTimeout(8) { await OnDeviceIntents.classify(text) }
+            if let r = await withTimeout(8, { await OnDeviceIntents.classify(text) }) { return r }
         }
         #endif
-        return nil
+        // The brain has no live weather, so catch a plain weather question the model wasn't sure about.
+        return PlainWords.weatherQuestion(text)
     }
 
     /// A short answer from Apple's model, in Kaya's voice. Nil when it isn't sure (then Hermes answers).
@@ -137,7 +267,7 @@ enum OnDeviceIntents {
     private static func map(_ i: KayaIntent, said: String) -> LocalRequest? {
         guard i.confidence >= LocalIntents.minConfidence else { return nil }
         let title = i.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
-        let date = i.date.trimmingCharacters(in: .whitespaces)
+        let date = PlainWords.correct(date: i.date.trimmingCharacters(in: .whitespaces), said: said)
         switch i.kind {
         case "addTask":
             guard !title.isEmpty, LocalIntents.soundsLikeAdd(said) else { return nil }
@@ -149,6 +279,9 @@ enum OnDeviceIntents {
                                             due: due == nil ? nil : date, allDay: due?.allDay,
                                             list: KayaActions.listName(in: said)))
         case "checkTasks":
+            if ["today", "tomorrow", "oneDay"].contains(i.scope), let d = PlainWords.day(in: said)?.date {
+                return .check(day: d)
+            }
             switch i.scope {
             case "today": return .check(.today, day: nil)
             case "overdue": return .check(.overdue, day: nil)
@@ -164,9 +297,11 @@ enum OnDeviceIntents {
         case "completeTask":
             return title.isEmpty ? nil : .complete(title)
         case "checkWeather":
-            if date.isEmpty { return .weather(day: nil, place: i.place) }
+            let place = PlainWords.place(i.place, said: said)
+            if let d = PlainWords.day(in: said)?.date { return .weather(day: d, place: place) }
+            if date.isEmpty { return .weather(day: nil, place: place) }
             guard let d = KayaActions.parseDue(date)?.date else { return nil }
-            return .weather(day: Calendar.current.startOfDay(for: d), place: i.place)
+            return .weather(day: Calendar.current.startOfDay(for: d), place: place)
         case "quickAnswer":
             return .quickAnswer
         default:
@@ -284,16 +419,32 @@ enum TaskMatcher {
 final class LocalAssistant {
     private enum Pending { case confirm(KTask), choose([KTask]) }
     private var pending: Pending?
+    /// What she handled last, for "what about tomorrow?". Forgotten as soon as a message goes to the brain.
+    private var last: (request: LocalRequest, at: Date)?
 
-    /// Kaya's reply when she handled it herself (`isError` marks a problem); nil means ask Hermes.
-    func handle(_ said: String, store: BriefingStore?) async -> (text: String, isError: Bool)? {
+    /// Kaya's reply when she handled it herself (`isError` marks a problem); nil means ask the brain.
+    /// `quickAnswers` lets Apple's model answer simple questions too; with a smarter brain picked, those go to it.
+    func handle(_ said: String, quickAnswers: Bool = true, store: BriefingStore?) async -> (text: String, isError: Bool)? {
         guard let store, !store.isMock else { return nil }
         if let p = pending {
             pending = nil
             if let r = await answer(p, said: said, store: store) { return r }
             // Not an answer to the question: treat it as a fresh request.
         }
-        guard let req = await LocalIntents.understand(said) else { return nil }
+        let before = last.flatMap { Date().timeIntervalSince($0.at) < 600 ? $0.request : nil }
+        last = nil
+        if let before, let req = PlainWords.followUp(said, to: before), let r = await carryOut(req, followUp: true, said: said, quickAnswers: quickAnswers, store: store) {
+            last = (req, Date())
+            return r
+        }
+        guard let req = await LocalIntents.understand(said),
+              let r = await carryOut(req, followUp: false, said: said, quickAnswers: quickAnswers, store: store) else { return nil }
+        last = (req, Date())
+        return r
+    }
+
+    private func carryOut(_ req: LocalRequest, followUp: Bool, said: String, quickAnswers: Bool,
+                          store: BriefingStore) async -> (text: String, isError: Bool)? {
         switch req {
         case .add(let task):
             if let problem = await store.addTasks([task]) { return (problem, true) }
@@ -305,9 +456,11 @@ final class LocalAssistant {
         case .complete(let query):
             return await findToComplete(query, store: store)
         case .quickAnswer:
-            guard let text = await LocalIntents.quickAnswer(said) else { return nil }
+            guard quickAnswers, let text = await LocalIntents.quickAnswer(said) else { return nil }
             return (text, false)
         case .weather(let day, let place):
+            // "What about lunch?" isn't a place: a follow-up has to name a real town.
+            if followUp, let place, !place.isEmpty, await !Weather.isTown(place) { return nil }
             guard let text = await LocalIntents.withTimeout(6, { await Weather.answer(day: day, place: place) })
             else { return nil }
             return (text, false)

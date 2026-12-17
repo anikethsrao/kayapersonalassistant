@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The bubble's chat face: your words, Hermes's answers (in Kaya's voice), and a little input row.
+/// The bubble's chat face: your words, the brain's answers (in Kaya's voice), and a little input row.
 struct ChatPanel: View {
     @ObservedObject var voice: VoiceController
     @ObservedObject var store: BriefingStore
@@ -8,13 +8,15 @@ struct ChatPanel: View {
     var actions: BubbleActions
     @State private var draft = ""
     @AppStorage("voiceWake") private var wakeOn = true
+    @AppStorage(BrainKind.storageKey) private var brainID = BrainKind.hermes.rawValue
+    private var brainName: String { (BrainKind(rawValue: brainID) ?? .hermes).label }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if voice.lines.isEmpty && voice.phase != .hearing {
-                Text(wakeOn ? "Say “Hey Kaya” and ask me anything. Hermes does the thinking, I do the talking. You can type too."
-                            : "Ask me anything: Hermes does the thinking, I do the talking. Tap the mic or type below.")
+                Text(wakeOn ? "Say “Hey Kaya” and ask me anything. \(brainName) does the thinking, I do the talking. You can type too."
+                            : "Ask me anything: \(brainName) does the thinking, I do the talking. Tap the mic or type below.")
                     .font(.system(size: 13.5, weight: .medium, design: .rounded))
                     .foregroundColor(K.ink)
                     .lineSpacing(1.5)
@@ -26,6 +28,9 @@ struct ChatPanel: View {
                         ForEach(voice.lines.suffix(6)) { line in ChatBubbleRow(line: line).id(line.id) }
                     }
                 }
+            }
+            if voice.claudeSignInNeeded, voice.phase != .thinking, brainID == BrainKind.claudeCode.rawValue {
+                ClaudeCodeSignInView(inChat: true)
             }
             status
             if let p = voice.problem {
@@ -50,7 +55,7 @@ struct ChatPanel: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Kaya × Hermes")
+                Text("Kaya × \(brainName)")
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .tracking(0.8)
                     .textCase(.uppercase)

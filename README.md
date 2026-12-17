@@ -37,10 +37,10 @@ TICKTICK_CLIENT_SECRET=...
 
 Anyone with the built app could extract the secret, so only share builds with people you trust. If it leaks, reset the secret in the TickTick Developer Center and rebuild.
 
-## Talking to Kaya (Hermes)
+## Talking to Kaya
 
 Say **"Hey Kaya"** and then your question, or press **⌘K** from Kaya's menu, or type in her chat bubble.
-Kaya hands your words to the local Hermes agent:
+By default Kaya hands your words to the local Hermes agent:
 `hermes chat -c Kaya --create-if-missing -Q --query-file -`.
 One named session ("Kaya") keeps the conversation's memory.
 She shows the reply and reads it aloud.
@@ -51,9 +51,35 @@ She shows the reply and reads it aloud.
 - Kaya sends a short context line with each question: the time, today's open tasks and today's events.
   This lets Hermes answer "what's on my plate?" questions.
 
+### Picking Kaya's brain (Settings → Brain)
+Hermes is the default. You can pick **Apple** (the on-device model: free, private and nothing leaves your Mac, but the least smart, and it sees only the last 6 messages plus your notes), or a cloud model with your own API key:
+- **Claude**, two ways (chosen under Claude in Settings → Brain):
+  - **Log in with Claude** (default): uses your Claude subscription instead of an API key, through the `claude` (Claude Code) program on your Mac.
+  Click **Log in with Claude** and approve in your browser (the page says Claude Code, since that's what signs in). It counts toward your plan's limits
+  (and can use paid extra usage if you've turned that on). Kaya never sees the login, ignores any API key, and won't
+  run it unless it's signed in with a plan. It's chat only, with every tool off. Haiku by default; Sonnet and Opus are in Settings.
+  - **API key**: pay as you go with a key from the Claude Console.
+- **Gemini** (Google) or **OpenRouter** (one key for Claude, Gemini, GPT, Llama and more), with an API key.
+- Paste the key in Settings → Brain. It's checked, then stored in your Keychain and only sent to that provider.
+- The model list is sorted cheapest first, and the cheapest is used until you pick another
+  (Claude Haiku, Gemini Flash-Lite, or OpenRouter's cheapest paid model from well-known makers).
+  OpenRouter lists every model it offers, with a search box to find one by name.
+- OpenRouter can be limited to providers that don't store or train on your messages (on by default).
+
+Apple's model, Claude and the other cloud models forget everything between requests, so Kaya keeps the memory on your Mac in
+`~/Library/Application Support/Kaya/memory.json` and sends it along with each message:
+- **Recent chat:** the last 20 messages, word for word.
+- **Summary:** once there are 30, the oldest are folded into a short summary (under 1,500 characters) that's rewritten as it grows.
+- **Notes about you:** up to 25 short facts (routines, people, preferences), updated at the same time.
+  You can see and delete them in Settings → Brain, or forget everything.
+
+Chats with Hermes are recorded too, so switching brains keeps the thread going. Hermes also keeps its own memory.
+
+Weather and task requests (add, check, complete) are still handled on your Mac by Apple's model when it can, because they're fast and use real data. Those answers go into the same memory, and a short follow-up ("what about Bengaluru?" after a weather question) is understood from the message before it. Simple questions and chit-chat go to the brain you picked, unless that brain is Apple. Each message also tells the brain your time zone.
+
 ### Adding tasks and reminders
 Ask "remind me to call the dentist tomorrow at 3" or "add milk to my list" and Kaya adds it to your TickTick Inbox or your Reminders list.
-Hermes can't reach your task app itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key or Reminders access.
+The brain can't reach your task app itself, so it writes a `KAYA_ADD_TASK {...}` line in its reply and Kaya does the adding with her own TickTick key or Reminders access.
 In TickTick a timed task gets a reminder at its due time, and an all-day one at 9am that day. In Reminders a timed one alerts at its due time and an all-day one gets Reminders' usual all-day notification.
 If the add fails, or Hermes answers without asking Kaya to add anything, Kaya says so in red in the chat.
 
