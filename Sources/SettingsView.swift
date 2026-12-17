@@ -341,10 +341,7 @@ struct SettingsView: View {
                 Spacer()
             }
             .font(.system(size: 12.5))
-            if voiceID.hasPrefix("kokoro:") && !KokoroEngine.isInstalled {
-                Text("Kokoro isn't installed yet, so Kaya will use an Apple voice. Run setup-kokoro.sh from Kaya's folder to add it.")
-                    .font(.caption).foregroundStyle(K.coral).fixedSize(horizontal: false, vertical: true)
-            }
+            KokoroSettingsRow()
             HStack(spacing: 4) {
                 Text("Want a more natural Apple voice? Download Premium or Enhanced voices in")
                 Button("Spoken Content settings ↗") {
