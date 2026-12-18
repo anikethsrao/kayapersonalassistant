@@ -97,8 +97,11 @@ These turns don't appear in Hermes's conversation memory.
 ## Kaya's voice (Kokoro)
 
 Kaya speaks with **Kokoro "Bella"**, a voice model that runs entirely on this Mac.
-`./setup-kokoro.sh` installs it into `~/Library/Application Support/Kaya/kokoro`.
-That folder holds a Python 3.13 venv with `kokoro-onnx` and the ~350 MB model.
+If it isn't installed, Kaya offers it in her bubble ("Want my real voice?") and in Settings → Voice.
+Clicking Download runs the copy of `setup-kokoro.sh` inside Kaya.app; you can also run `./setup-kokoro.sh` yourself.
+It installs into `~/Library/Application Support/Kaya/kokoro`: a Python venv with `kokoro-onnx` and the ~350 MB model.
+If the Mac has no Python 3.11–3.13, it first downloads a private copy of Python (python-build-standalone, ~23 MB,
+checked against a pinned SHA-256) into that folder, so nothing else needs installing.
 
 Kaya keeps a small helper (`Resources/kokoro_server.py`) running so replies start quickly.
 The helper uses roughly 300–500 MB of RAM.

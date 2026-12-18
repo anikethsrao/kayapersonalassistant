@@ -115,6 +115,7 @@ struct BubbleView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if !store.ttConnected { connectCallout }
+            KokoroOfferCallout()
 
             if hasList {
                 CappedScroll(layout: layout) {

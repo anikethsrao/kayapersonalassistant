@@ -35,7 +35,7 @@ swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
   -Xlinker -weak_framework -Xlinker FoundationModels \
   -o "$APP/Contents/MacOS/Kaya" Sources/*.swift "$KEYS_SWIFT"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/kokoro_server.py "$APP/Contents/Resources/"
+cp Resources/kokoro_server.py setup-kokoro.sh "$APP/Contents/Resources/"
 
 "$APP/Contents/MacOS/Kaya" --render-icons build/Kaya.iconset
 iconutil -c icns build/Kaya.iconset -o "$APP/Contents/Resources/AppIcon.icns"

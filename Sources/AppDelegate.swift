@@ -165,6 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         layout.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.relayoutBubble() } }
             .store(in: &bag)
+        KokoroInstaller.shared.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.relayoutBubble() } }
+            .store(in: &bag)
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.voice.syncWithSettings() }
