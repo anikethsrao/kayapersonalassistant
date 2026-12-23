@@ -301,10 +301,12 @@ private struct Pen {
         body(Pen(c: n))
     }
 
-    /// A soft-edged oval filling `rx` × `ry`, faded over about 3.6 units each way. It looks like a blur but is one
+    /// A soft-edged oval filling `rx` × `ry`, faded at the edges. It looks like a blur but is one
     /// gradient fill: real blur filters on every frame were a large part of Kaya's CPU use.
     func glow(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double, _ col: Color, _ op: Double) {
-        let ox = rx + 3.6, oy = ry + 3.6, r = min(rx, ry), o = r + 3.6
+        // Stops follow the long side, so a flat oval (the floor shadow) stays lit out to its ends.
+        let r = max(rx, ry), o = r + 3.6
+        let ox = rx + (rx < r ? 1.8 : 3.6), oy = ry + (ry < r ? 1.8 : 3.6)
         let g = Gradient(stops: [
             .init(color: col.opacity(op), location: 0),
             .init(color: col.opacity(op * 0.86), location: max(0, r - 2.2) / o),
@@ -1121,7 +1123,7 @@ enum CharacterRenderer {
             pn.c.stroke(d, with: .color(col), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
         }
         func halo(_ d: Path, _ w: Double) {
-            for (spread, op) in [(3.2, 0.06), (2.0, 0.12), (1.0, 0.2)] { line(d, w + spread * 2, L.opacity(op)) }
+            for (spread, op) in [(2.8, 0.05), (2.0, 0.07), (1.2, 0.1), (0.5, 0.12)] { line(d, w + spread * 2, L.opacity(op)) }
         }
         func gl(_ d: Path, _ w: Double = 2.6) { if glow { halo(d, w) } else { line(d, w, L) } }
         func lit(_ d: Path) { if glow { halo(d, 0) } else { pn.fill(d, L) } }
