@@ -188,9 +188,7 @@ enum KayaRenderer {
             c.fill(Path(ellipseIn: r), with: .color(K.coral))
             c.stroke(Path(ellipseIn: r), with: .color(K.ink), lineWidth: 1.8)
             let label = pose.badge > 9 ? "9+" : "\(pose.badge)"
-            c.draw(Text(label).font(.system(size: pose.badge > 9 ? 9 : 11, weight: .heavy, design: .rounded))
-                    .foregroundColor(.white),
-                   at: CGPoint(x: 20, y: 28))
+            PetText.draw(c, label, at: CGPoint(x: 20, y: 28), size: pose.badge > 9 ? 9 : 11, color: .white)
         }
     }
 
@@ -253,17 +251,14 @@ enum KayaRenderer {
                 let phase = (t * 0.45 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1)
                 let y = 26 - phase * 18
                 let x = 98 + phase * 8 + Double(i) * 2
-                h.draw(Text("z").font(.system(size: 9 + phase * 6, weight: .heavy, design: .rounded))
-                        .foregroundColor(K.ink.opacity(1 - phase)),
-                       at: CGPoint(x: x, y: y))
+                PetText.draw(h, "z", at: CGPoint(x: x, y: y), size: 9 + phase * 6, color: K.ink.opacity(1 - phase))
             }
         case .alert:
             let bounce = abs(sin(t * 4)) * 3
             let r = CGRect(x: 96, y: 10 - bounce, width: 16, height: 16)
             h.fill(Path(ellipseIn: r), with: .color(K.gold))
             h.stroke(Path(ellipseIn: r), with: .color(K.ink), lineWidth: 1.8)
-            h.draw(Text("!").font(.system(size: 11, weight: .black, design: .rounded)).foregroundColor(K.ink),
-                   at: CGPoint(x: 104, y: 18 - bounce))
+            PetText.draw(h, "!", at: CGPoint(x: 104, y: 18 - bounce), size: 11, weight: .black, color: K.ink)
         case .thinking:
             for i in 0..<3 {
                 let on = Int(t * 3) % 4 > i
@@ -343,15 +338,81 @@ struct KayaStill: View {
     }
 }
 
-/// The live, animated pet.
+/// Letters on the pet (badge count, "!", "z") as cached outlines, so no text is laid out while she animates.
+enum PetText {
+    private static let refSize: CGFloat = 11
+    private static var cache: [String: Path] = [:]
+
+    /// Draws `s` centred on `at`.
+    static func draw(_ ctx: GraphicsContext, _ s: String, at: CGPoint, size: CGFloat,
+                     weight: NSFont.Weight = .heavy, color: Color) {
+        var c = ctx
+        c.translateBy(x: at.x, y: at.y)
+        c.scaleBy(x: size / refSize, y: size / refSize)
+        c.fill(outline(s, weight), with: .color(color))
+    }
+
+    private static func outline(_ s: String, _ weight: NSFont.Weight) -> Path {
+        let key = "\(weight.rawValue)|\(s)"
+        if let p = cache[key] { return p }
+        let system = NSFont.systemFont(ofSize: refSize, weight: weight)
+        let font = system.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: refSize) } ?? system
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font]))
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+        let out = CGMutablePath()
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let n = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: n)
+            var spots = [CGPoint](repeating: .zero, count: n)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &spots)
+            let attrs = CTRunGetAttributes(run) as NSDictionary
+            let runFont = attrs[kCTFontAttributeName as String] as! CTFont
+            for (g, at) in zip(glyphs, spots) {
+                // Glyph outlines have y pointing up; the canvas has it pointing down.
+                let flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: at.x - width / 2, ty: (ascent - descent) / 2 - at.y)
+                if let p = CTFontCreatePathForGlyph(runFont, g, nil) { out.addPath(p, transform: flip) }
+            }
+        }
+        let p = Path(out)
+        cache[key] = p
+        return p
+    }
+}
+
+/// Whether anyone can see the pet. AppDelegate pauses her while she's hidden or covered, or the screen is locked or off.
+@MainActor
+final class PetStage: ObservableObject {
+    @Published var paused = false
+}
+
+/// The live, animated pet. Each frame costs CPU here and in the window server, so she only moves quickly when it shows.
 struct PetView: View {
     @ObservedObject var store: BriefingStore
+    @ObservedObject var stage: PetStage
+    @State private var hopping = false
+
+    private var framesPerSecond: Double {
+        if hopping { return 30 }
+        if store.voiceMood != nil || store.isLoading { return 20 }
+        return store.mood == .sleepy ? 8 : 12
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { tl in
+        TimelineView(.animation(minimumInterval: 1 / framesPerSecond, paused: stage.paused)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, size in
                 KayaRenderer.draw(ctx, size: size, pose: store.pose(at: t))
             }
+        }
+        .task(id: store.hopStart) {
+            // A hop lasts 1.1 seconds (see BriefingStore.pose).
+            let left = store.hopStart + 1.2 - Date().timeIntervalSinceReferenceDate
+            guard left > 0 else { return }
+            hopping = true
+            do { try await Task.sleep(nanoseconds: UInt64(left * 1e9)) } catch { return }   // another hop took over
+            hopping = false
         }
     }
 }

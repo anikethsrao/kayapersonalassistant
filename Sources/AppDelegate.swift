@@ -48,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = BriefingStore()
     let layout = BubbleLayout()
     let voice = VoiceController()
+    private let stage = PetStage()
+    private var screenLocked = false
+    private var screensAsleep = false
 
     private var petWindow: PetPanel!
     private var bubbleWindow: BubblePanel!
@@ -67,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildBubble()
         buildStatusItem()
         observeSystem()
+        observeStage()
         setUpVoice()
 
         store.objectWillChange
@@ -205,6 +209,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - Pausing the pet
+
+    /// No point animating what nobody can see: tucked away, covered, or the screen locked or off.
+    private func updateStage() {
+        let paused = screenLocked || screensAsleep || !petWindow.occlusionState.contains(.visible)
+        if stage.paused != paused { stage.paused = paused }
+    }
+
+    private func observeStage() {
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: petWindow, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStage() }
+        }
+        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensAsleep = asleep; self?.updateStage() }
+            }
+        }
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: .init(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenLocked = locked; self?.updateStage() }
+            }
+        }
+        // Coming back from another user's session: never stay frozen if the unlock notice was missed.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenLocked = false; self?.updateStage() }
+        }
+    }
+
     // MARK: - Pet window
 
     private func buildPet() {
@@ -214,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureFloating(w)
 
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        let host = NSHostingView(rootView: PetView(store: store))
+        let host = NSHostingView(rootView: PetView(store: store, stage: stage))
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
         let drag = DragView(frame: container.bounds)

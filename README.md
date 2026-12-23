@@ -103,8 +103,8 @@ It installs into `~/Library/Application Support/Kaya/kokoro`: a Python venv with
 If the Mac has no Python 3.11–3.13, it first downloads a private copy of Python (python-build-standalone, ~23 MB,
 checked against a pinned SHA-256) into that folder, so nothing else needs installing.
 
-Kaya keeps a small helper (`Resources/kokoro_server.py`) running so replies start quickly.
-The helper uses roughly 300–500 MB of RAM.
+A small helper (`Resources/kokoro_server.py`) does the speaking. It uses about 600 MB of RAM, so Kaya starts it only when
+a spoken reply is on its way and quits it after five quiet minutes. The first reply after a break can start a little later.
 Replies are spoken sentence by sentence.
 
 Pick another Kokoro or Apple voice in Settings → Voice & Hermes.
