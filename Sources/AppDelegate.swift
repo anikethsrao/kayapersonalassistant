@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var bubbleHost: NSHostingView<BubbleView>!
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
+    private var settingsFrame: NSRect?
     private var bag = Set<AnyCancellable>()
     private var timers: [Timer] = []
     private let petSize: CGFloat = 128
@@ -476,8 +477,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.title = "Kaya Settings"
             w.isReleasedWhenClosed = false
             w.contentView = host
-            w.center()
+            if let settingsFrame { w.setFrame(settingsFrame, display: false) } else { w.center() }
             settingsWindow = w
+            // Let the window go once it's closed: its menus (hundreds of OpenRouter models) would otherwise stay in memory.
+            var token: NSObjectProtocol?
+            token = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: w, queue: .main
+            ) { [weak self, weak w] _ in
+                if let token { NotificationCenter.default.removeObserver(token) }
+                MainActor.assumeIsolated {
+                    self?.settingsFrame = w?.frame
+                    self?.settingsWindow = nil
+                }
+                DispatchQueue.main.async { w?.contentView = nil }     // after AppKit has finished closing it
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
