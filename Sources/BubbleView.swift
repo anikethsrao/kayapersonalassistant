@@ -200,7 +200,7 @@ struct BubbleView: View {
             if voice != nil {
                 IconButton(symbol: "bubble.left.and.bubble.right") { store.chatMode = true }
             }
-            IconButton(symbol: "arrow.clockwise", spinning: store.isLoading) {
+            IconButton(symbol: "arrow.clockwise", spinning: store.isLoading && store.bubbleVisible) {
                 Task { await store.refresh() }
             }
             IconButton(symbol: "xmark", action: actions.dismiss)
@@ -371,17 +371,28 @@ struct IconButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundColor(K.ink.opacity(hover ? 0.9 : 0.5))
-                .rotationEffect(.degrees(spinning ? 360 : 0))
-                .animation(spinning ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: spinning)
+            icon
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(K.ink.opacity(hover ? 0.08 : 0)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+    }
+
+    /// The spin exists only while `spinning`. (A repeatForever animation could keep running, unseen, after it was meant to stop.)
+    @ViewBuilder private var icon: some View {
+        let image = Image(systemName: symbol)
+            .font(.system(size: 10.5, weight: .bold))
+            .foregroundColor(K.ink.opacity(hover ? 0.9 : 0.5))
+        if spinning {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+                let turn = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+                image.rotationEffect(.degrees(turn * 360))
+            }
+        } else {
+            image
+        }
     }
 }
 
