@@ -270,7 +270,7 @@ private let INK = K.ink
 private let WHITE = Color.white
 
 private struct Pen {
-    var c: GraphicsContext
+    var c: PetCanvas
 
     func fill(_ d: Path, _ col: Color, _ op: Double = 1) {
         c.fill(d, with: .color(op < 1 ? col.opacity(op) : col))
@@ -518,7 +518,7 @@ private func groundShadow(_ pn: Pen, _ lift: Double, _ w: Double = 52) {
 
 enum CharacterRenderer {
 
-    static func draw(_ context: GraphicsContext, size: CGSize, pose: KayaPose) {
+    static func draw(_ context: PetCanvas, size: CGSize, pose: KayaPose) {
         var ctx = context
         let s = min(size.width, size.height) / 120
         ctx.translateBy(x: (size.width - 120 * s) / 2, y: (size.height - 120 * s) / 2)
@@ -972,7 +972,7 @@ enum CharacterRenderer {
         var light: Color { hx(CharacterRenderer.mixRGB(accent, 0xFFFFFF, 0.55)) }
         var deep: Color { hx(CharacterRenderer.mixRGB(color, 0x1E1F2E, 0.5)) }
 
-        func gradient(_ d: Path) -> GraphicsContext.Shading {
+        func gradient(_ d: Path) -> PetCanvas.Shading {
             let b = d.boundingRect
             let lo = heat > 0 ? CharacterRenderer.warm : color
             let h0 = max(0, heat - 0.12), h1 = min(1, heat + 0.12)
