@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = BriefingStore()
     let layout = BubbleLayout()
     let voice = VoiceController()
-    private let stage = PetStage()
+    private var petView: PetView!
     private var screenLocked = false
     private var screensAsleep = false
 
@@ -214,8 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// No point animating what nobody can see: tucked away, covered, or the screen locked or off.
     private func updateStage() {
-        let paused = screenLocked || screensAsleep || !petWindow.occlusionState.contains(.visible)
-        if stage.paused != paused { stage.paused = paused }
+        petView.paused = screenLocked || screensAsleep || !petWindow.occlusionState.contains(.visible)
     }
 
     private func observeStage() {
@@ -253,16 +252,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureFloating(w)
 
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        let host = NSHostingView(rootView: PetView(store: store, stage: stage))
-        host.frame = container.bounds
-        host.autoresizingMask = [.width, .height]
+        petView = PetView(store: store, frame: container.bounds)
+        petView.autoresizingMask = [.width, .height]
         let drag = DragView(frame: container.bounds)
         drag.autoresizingMask = [.width, .height]
         drag.onClick = { [weak self] in self?.toggleBubble() }
         drag.onMoved = { [weak self] in self?.petMoved() }
         drag.menuProvider = { [weak self] in self?.makeMenu() ?? NSMenu() }
         drag.toolTip = "Kaya: click for today's briefing"
-        container.addSubview(host)
+        container.addSubview(petView)
         container.addSubview(drag)
         w.contentView = container
         w.orderFrontRegardless()

@@ -3,7 +3,12 @@ import SwiftUI
 /// Kaya is drawn in a 120×120 design space and scaled to fit.
 enum KayaRenderer {
 
+    /// For still pictures in SwiftUI (Settings, icons, previews). The live pet draws straight to a PetCanvas.
     static func draw(_ context: GraphicsContext, size: CGSize, pose: KayaPose) {
+        context.withCGContext { draw(PetCanvas($0), size: size, pose: pose) }
+    }
+
+    static func draw(_ context: PetCanvas, size: CGSize, pose: KayaPose) {
         if pose.character != .kaya {
             CharacterRenderer.draw(context, size: size, pose: pose)
             return
@@ -65,7 +70,7 @@ enum KayaRenderer {
 
         // Sticker rim: a cream halo around the whole silhouette keeps her crisp on dark wallpapers.
         let rim = StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)
-        let rimColor = GraphicsContext.Shading.color(K.paper)
+        let rimColor = PetCanvas.Shading.color(K.paper)
         tc.stroke(tail, with: rimColor, style: rim)
         c.stroke(body, with: rimColor, style: rim)
         for fx in [50.0, 70.0] {
@@ -194,7 +199,7 @@ enum KayaRenderer {
 
     // MARK: parts
 
-    private static func eyes(_ h: GraphicsContext, mood: PetMood, t: Double) {
+    private static func eyes(_ h: PetCanvas, mood: PetMood, t: Double) {
         let ey = 55.0
         let xs = [46.0, 74.0]
         let blinkCycle = t.truncatingRemainder(dividingBy: 4.3)
@@ -244,7 +249,7 @@ enum KayaRenderer {
         }
     }
 
-    private static func overlays(_ h: GraphicsContext, mood: PetMood, t: Double) {
+    private static func overlays(_ h: PetCanvas, mood: PetMood, t: Double) {
         switch mood {
         case .sleepy:
             for i in 0..<2 {
@@ -274,7 +279,7 @@ enum KayaRenderer {
         }
     }
 
-    private static func sparkle(_ h: GraphicsContext, at c: CGPoint, r: CGFloat) {
+    private static func sparkle(_ h: PetCanvas, at c: CGPoint, r: CGFloat) {
         let p = Path { p in
             p.move(to: CGPoint(x: c.x, y: c.y - r))
             p.addQuadCurve(to: CGPoint(x: c.x + r, y: c.y), control: c)
@@ -286,7 +291,7 @@ enum KayaRenderer {
         h.stroke(p, with: .color(K.ink), lineWidth: 1.2)
     }
 
-    private static func ear(_ c: GraphicsContext, b1: CGPoint, apex: CGPoint, b2: CGPoint) {
+    private static func ear(_ c: PetCanvas, b1: CGPoint, apex: CGPoint, b2: CGPoint) {
         let outer = Path { p in
             p.move(to: b1); p.addLine(to: apex); p.addLine(to: b2); p.closeSubpath()
         }
@@ -309,11 +314,11 @@ enum KayaRenderer {
         Path { q in q.move(to: p.0); q.addLine(to: p.1); q.addLine(to: p.2); q.closeSubpath() }
     }
 
-    private static func stroke(_ c: GraphicsContext, _ p: Path, lw: CGFloat = 2.2) {
+    private static func stroke(_ c: PetCanvas, _ p: Path, lw: CGFloat = 2.2) {
         c.stroke(p, with: .color(K.ink), style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
     }
 
-    private static func rotated(_ c: GraphicsContext, around p: CGPoint, deg: Double) -> GraphicsContext {
+    private static func rotated(_ c: PetCanvas, around p: CGPoint, deg: Double) -> PetCanvas {
         var c = c
         c.translateBy(x: p.x, y: p.y)
         c.rotate(by: .degrees(deg))
@@ -344,7 +349,7 @@ enum PetText {
     private static var cache: [String: Path] = [:]
 
     /// Draws `s` centred on `at`.
-    static func draw(_ ctx: GraphicsContext, _ s: String, at: CGPoint, size: CGFloat,
+    static func draw(_ ctx: PetCanvas, _ s: String, at: CGPoint, size: CGFloat,
                      weight: NSFont.Weight = .heavy, color: Color) {
         var c = ctx
         c.translateBy(x: at.x, y: at.y)
@@ -378,41 +383,5 @@ enum PetText {
         let p = Path(out)
         cache[key] = p
         return p
-    }
-}
-
-/// Whether anyone can see the pet. AppDelegate pauses her while she's hidden or covered, or the screen is locked or off.
-@MainActor
-final class PetStage: ObservableObject {
-    @Published var paused = false
-}
-
-/// The live, animated pet. Each frame costs CPU here and in the window server, so she only moves quickly when it shows.
-struct PetView: View {
-    @ObservedObject var store: BriefingStore
-    @ObservedObject var stage: PetStage
-    @State private var hopping = false
-
-    private var framesPerSecond: Double {
-        if hopping { return 30 }
-        if store.voiceMood != nil || store.isLoading { return 20 }
-        return store.mood == .sleepy ? 8 : 12
-    }
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / framesPerSecond, paused: stage.paused)) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                KayaRenderer.draw(ctx, size: size, pose: store.pose(at: t))
-            }
-        }
-        .task(id: store.hopStart) {
-            // A hop lasts 1.1 seconds (see BriefingStore.pose).
-            let left = store.hopStart + 1.2 - Date().timeIntervalSinceReferenceDate
-            guard left > 0 else { return }
-            hopping = true
-            do { try await Task.sleep(nanoseconds: UInt64(left * 1e9)) } catch { return }   // another hop took over
-            hopping = false
-        }
     }
 }
