@@ -83,8 +83,11 @@ struct PetCanvas {
     }
 
     private static func cgGradient(_ g: Gradient) -> CGGradient? {
-        CGGradient(colorsSpace: space, colors: g.stops.map { cgColor($0.color) } as CFArray,
-                   locations: g.stops.map(\.location))
+        // Core Graphics can paint the end black when a stop is repeated there (Spark, with nothing due), so drop repeats.
+        var stops: [Gradient.Stop] = []
+        for s in g.stops where s != stops.last { stops.append(s) }
+        return CGGradient(colorsSpace: space, colors: stops.map { cgColor($0.color) } as CFArray,
+                          locations: stops.map(\.location))
     }
 }
 
