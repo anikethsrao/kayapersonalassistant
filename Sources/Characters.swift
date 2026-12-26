@@ -271,7 +271,6 @@ private let WHITE = Color.white
 
 private struct Pen {
     var c: GraphicsContext
-    let px: Double          // device points per design unit, for blur radii
 
     func fill(_ d: Path, _ col: Color, _ op: Double = 1) {
         c.fill(d, with: .color(op < 1 ? col.opacity(op) : col))
@@ -292,27 +291,37 @@ private struct Pen {
             case let .sc(x, y): n.scaleBy(x: x, y: y)
             }
         }
-        return Pen(c: n, px: px)
+        return Pen(c: n)
     }
     func g(_ tfs: Tf...) -> Pen { g(tfs) }
 
     func clip(_ d: Path, _ body: (Pen) -> Void) {
         var n = c
         n.clip(to: d)
-        body(Pen(c: n, px: px))
+        body(Pen(c: n))
     }
 
-    /// Draws `body` blurred (radius in design units) at the given opacity.
-    func blur(_ r: Double, _ op: Double = 1, _ body: (Pen) -> Void) {
+    /// A soft-edged oval filling `rx` × `ry`, faded at the edges. It looks like a blur but is one
+    /// gradient fill: real blur filters on every frame were a large part of Kaya's CPU use.
+    func glow(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double, _ col: Color, _ op: Double) {
+        // Stops follow the long side, so a flat oval (the floor shadow) stays lit out to its ends.
+        let r = max(rx, ry), o = r + 3.6
+        let ox = rx + (rx < r ? 1.8 : 3.6), oy = ry + (ry < r ? 1.8 : 3.6)
+        let g = Gradient(stops: [
+            .init(color: col.opacity(op), location: 0),
+            .init(color: col.opacity(op * 0.86), location: max(0, r - 2.2) / o),
+            .init(color: col.opacity(op * 0.46), location: r / o),
+            .init(color: col.opacity(op * 0.14), location: (r + 1.8) / o),
+            .init(color: col.opacity(0), location: 1),
+        ])
         var n = c
-        n.addFilter(.blur(radius: r * px))
-        n.opacity = op
-        body(Pen(c: n, px: px))
+        n.translateBy(x: x, y: y)
+        n.scaleBy(x: ox, y: oy)
+        n.fill(E(-1, -1, 2, 2), with: .radialGradient(g, center: .zero, startRadius: 0, endRadius: 1))
     }
 
-    func text(_ s: String, _ x: Double, _ y: Double, _ size: Double, _ col: Color, _ weight: Font.Weight = .heavy) {
-        c.draw(Text(s).font(.system(size: size, weight: weight, design: .rounded)).foregroundColor(col),
-               at: CGPoint(x: x, y: y))
+    func text(_ s: String, _ x: Double, _ y: Double, _ size: Double, _ col: Color, _ weight: NSFont.Weight = .heavy) {
+        PetText.draw(c, s, at: CGPoint(x: x, y: y), size: size, weight: weight, color: col)
     }
 }
 
@@ -514,7 +523,7 @@ enum CharacterRenderer {
         let s = min(size.width, size.height) / 120
         ctx.translateBy(x: (size.width - 120 * s) / 2, y: (size.height - 120 * s) / 2)
         ctx.scaleBy(x: s, y: s)
-        let pen = Pen(c: ctx, px: s)
+        let pen = Pen(c: ctx)
 
         var lift = 0.0
         if pose.hop > 0 && pose.hop < 1 {
@@ -996,13 +1005,13 @@ enum CharacterRenderer {
     private static func hover(_ P: Paint, _ w: Double) -> (Pen, Double) -> Void {
         { pn, lift in
             let k = 1 - lift / 45
-            pn.blur(1.8, 0.35) { $0.fill(E(60 - w * k / 2, 108, w * k, 8), hx(P.accent)) }
+            pn.glow(60, 112, w * k / 2, 4, hx(P.accent), 0.35)
             pn.fill(E(60 - w * 0.38 * k, 110, w * 0.76 * k, 6), .black, 0.16)
         }
     }
 
     private static func glowDot(_ pn: Pen, _ P: Paint, _ x: Double, _ y: Double, _ r: Double, _ op: Double = 1) {
-        pn.blur(1.8, 0.6 * op) { $0.fill(E(x - r * 2, y - r * 2, r * 4, r * 4), P.light) }
+        pn.glow(x, y, r * 2, r * 2, P.light, 0.6 * op)
         pn.fill(E(x - r, y - r, r * 2, r * 2), WHITE, op)
     }
 
@@ -1042,7 +1051,7 @@ enum CharacterRenderer {
             a.c.stroke(body, with: P.gradient(body), style: StrokeStyle(lineWidth: 8, lineJoin: .round))
             P.shape(a, body)
             a.clip(body) { c in
-                c.blur(1.8, m == .sleepy ? 0.2 : 0.4) { $0.fill(E(40, 38, 40, 40), WHITE) }
+                c.glow(60, 58, 20, 20, WHITE, m == .sleepy ? 0.2 : 0.4)
                 c.fill(E(52, 18, 10, 18), WHITE, 0.45)
             }
             blush(a, [43, 77], 62.5)
@@ -1093,7 +1102,7 @@ enum CharacterRenderer {
             h.stroke(p().M(60, 24).L(60, 14 + br).path, 2.2)
             h.fill(ant, P.light)
             h.stroke(ant, 2)
-            h.blur(1.8, 0.8) { $0.fill(ant, P.light) }
+            h.glow(60, 11 + br, 6, 6, P.light, 0.8)
             h.fs(E(18, 44, 9, 14), earC, 1.8)
             h.fs(E(93, 44, 9, 14), earC, 1.8)
             B.shape(h, head); h.stroke(head)
@@ -1101,17 +1110,23 @@ enum CharacterRenderer {
             h.fill(scr, screen)
             h.stroke(scr, 1.8)
             h.clip(scr) { $0.fill(E(28, 26, 44, 14), WHITE, 0.08) }
-            h.blur(1.8, 0.9) { ledFace($0, P, m, t, 60, 48, 12) }
+            ledFace(h, P, m, t, 60, 48, 12, glow: true)
             ledFace(h, P, m, t, 60, 48, 12)
         }, shadow: hover(P, 46))
     }
 
+    /// The lit face. With `glow`, draws only the soft halo around it (stacked see-through outlines, see Pen.glow).
     private static func ledFace(_ pn: Pen, _ P: Paint, _ mood: PetMood, _ t: Double,
-                                _ cx: Double, _ ey: Double, _ sp: Double) {
+                                _ cx: Double, _ ey: Double, _ sp: Double, glow: Bool = false) {
         let L = P.light
-        func gl(_ d: Path, _ w: Double = 2.6) {
-            pn.c.stroke(d, with: .color(L), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
+        func line(_ d: Path, _ w: Double, _ col: Color) {
+            pn.c.stroke(d, with: .color(col), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
         }
+        func halo(_ d: Path, _ w: Double) {
+            for (spread, op) in [(2.8, 0.05), (2.0, 0.07), (1.2, 0.1), (0.5, 0.12)] { line(d, w + spread * 2, L.opacity(op)) }
+        }
+        func gl(_ d: Path, _ w: Double = 2.6) { if glow { halo(d, w) } else { line(d, w, L) } }
+        func lit(_ d: Path) { if glow { halo(d, 0) } else { pn.fill(d, L) } }
         for x in [cx - sp, cx + sp] {
             switch mood {
             case .happy: gl(p().M(x - 4.5, ey + 2).Q(x, ey - 5, x + 4.5, ey + 2).path)
@@ -1122,17 +1137,18 @@ enum CharacterRenderer {
                 } else {
                     let b = mood == .alert ? 1.25 : 1.0
                     let dx = mood == .thinking ? 1.5 : 0.0, dy = mood == .thinking ? -1.5 : 0.0
-                    pn.fill(RR(x - 3.2 * b + dx, ey - 5 * b + dy, 6.4 * b, 10 * b, 3.2 * b), L)
+                    lit(RR(x - 3.2 * b + dx, ey - 5 * b + dy, 6.4 * b, 10 * b, 3.2 * b))
                 }
             }
         }
         let my = ey + 9
         switch mood {
         case .happy: gl(p().M(cx - 4, my - 0.5).Q(cx, my + 3, cx + 4, my - 0.5).path, 2)
-        case .alert: pn.fill(E(cx - 2, my - 2, 4, 4), L)
+        case .alert: lit(E(cx - 2, my - 2, 4, 4))
         case .sleepy: break
         default: gl(p().M(cx - 3, my).Q(cx, my + 2, cx + 3, my).path, 1.8)
         }
+        if glow { return }
         pn.fill(RR(cx - sp - 10, my - 2.5, 5, 2.4, 1.2), K.blush, 0.8)
         pn.fill(RR(cx + sp + 5, my - 2.5, 5, 2.4, 1.2), K.blush, 0.8)
     }

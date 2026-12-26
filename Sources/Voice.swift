@@ -104,7 +104,6 @@ final class VoiceController: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        KokoroEngine.shared.warmUp()
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartAfterDeviceChange() }
@@ -287,6 +286,7 @@ final class VoiceController: NSObject, ObservableObject {
             startTask(preroll: true)
             startTicker()
         }
+        Speaker.getReady()
         phase = .hearing
         heardAt = Date()
         lastChange = Date()
@@ -391,6 +391,7 @@ final class VoiceController: NSObject, ObservableObject {
     // MARK: - Asking the brain
 
     private func ask(_ said: String, spoken: Bool) async {
+        Speaker.getReady()
         lines.append(ChatLine(fromUser: true, text: said))
         trim()
         phase = .thinking

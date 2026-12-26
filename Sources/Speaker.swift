@@ -48,7 +48,8 @@ struct KokoroVoiceSpec: Equatable {
     }
 }
 
-/// Runs the Kokoro helper (a small Python process) and keeps it warm so each line takes well under a second.
+/// Runs the Kokoro helper (a Python process holding about 600 MB). It starts when a spoken reply is on its way and
+/// quits after a few quiet minutes, so the memory is only used while Kaya is talking.
 final class KokoroEngine: @unchecked Sendable {
     static let shared = KokoroEngine()
 
@@ -73,11 +74,27 @@ final class KokoroEngine: @unchecked Sendable {
     private var output: FileHandle?
     private var pending = Data()
     private var counter = 0
+    private var uses = 0
+    private static let idleLimit: TimeInterval = 5 * 60
 
     enum Failure: Error { case notInstalled, crashed, failed(String) }
 
     /// Starts the helper in the background so the first reply doesn't wait for the model to load.
-    func warmUp() { queue.async { try? self.ensureRunning() } }
+    func warmUp() {
+        queue.async {
+            try? self.ensureRunning()
+            self.quitWhenIdle()
+        }
+    }
+
+    /// Quits the helper unless it's used again within `idleLimit`. Call on `queue`.
+    private func quitWhenIdle() {
+        uses += 1
+        let n = uses
+        queue.asyncAfter(deadline: .now() + Self.idleLimit) {
+            if self.uses == n { self.stop() }
+        }
+    }
 
     func synthesize(_ text: String, voice: KokoroVoiceSpec) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
@@ -89,6 +106,7 @@ final class KokoroEngine: @unchecked Sendable {
     }
 
     private func run(_ text: String, voice: KokoroVoiceSpec) throws -> URL {
+        defer { quitWhenIdle() }
         try ensureRunning()
         counter += 1
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("kaya-say-\(counter % 8).wav")
@@ -162,6 +180,12 @@ final class Speaker: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegat
     nonisolated static var currentID: String {
         let id = UserDefaults.standard.string(forKey: "voiceID") ?? ""
         return id.isEmpty ? KokoroVoices.defaultID : id
+    }
+
+    /// Loads the voice while the reply is still being thought up, if this reply will need it.
+    nonisolated static func getReady() {
+        guard UserDefaults.standard.bool(forKey: "voiceSpeak"), KokoroVoiceSpec(id: currentID) != nil else { return }
+        KokoroEngine.shared.warmUp()
     }
 
     /// Calls `done` once speaking finishes or is stopped.

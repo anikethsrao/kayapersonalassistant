@@ -48,12 +48,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let store = BriefingStore()
     let layout = BubbleLayout()
     let voice = VoiceController()
+    private let stage = PetStage()
+    private var screenLocked = false
+    private var screensAsleep = false
 
     private var petWindow: PetPanel!
     private var bubbleWindow: BubblePanel!
     private var bubbleHost: NSHostingView<BubbleView>!
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
+    private var settingsFrame: NSRect?
     private var bag = Set<AnyCancellable>()
     private var timers: [Timer] = []
     private let petSize: CGFloat = 128
@@ -67,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildBubble()
         buildStatusItem()
         observeSystem()
+        observeStage()
         setUpVoice()
 
         store.objectWillChange
@@ -205,6 +210,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - Pausing the pet
+
+    /// No point animating what nobody can see: tucked away, covered, or the screen locked or off.
+    private func updateStage() {
+        let paused = screenLocked || screensAsleep || !petWindow.occlusionState.contains(.visible)
+        if stage.paused != paused { stage.paused = paused }
+    }
+
+    private func observeStage() {
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didChangeOcclusionStateNotification, object: petWindow, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateStage() }
+        }
+        for (name, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensAsleep = asleep; self?.updateStage() }
+            }
+        }
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(
+                forName: .init(name), object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenLocked = locked; self?.updateStage() }
+            }
+        }
+        // Coming back from another user's session: never stay frozen if the unlock notice was missed.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenLocked = false; self?.updateStage() }
+        }
+    }
+
     // MARK: - Pet window
 
     private func buildPet() {
@@ -214,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureFloating(w)
 
         let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        let host = NSHostingView(rootView: PetView(store: store))
+        let host = NSHostingView(rootView: PetView(store: store, stage: stage))
         host.frame = container.bounds
         host.autoresizingMask = [.width, .height]
         let drag = DragView(frame: container.bounds)
@@ -438,8 +477,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             w.title = "Kaya Settings"
             w.isReleasedWhenClosed = false
             w.contentView = host
-            w.center()
+            if let settingsFrame { w.setFrame(settingsFrame, display: false) } else { w.center() }
             settingsWindow = w
+            // Let the window go once it's closed: its menus (hundreds of OpenRouter models) would otherwise stay in memory.
+            var token: NSObjectProtocol?
+            token = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: w, queue: .main
+            ) { [weak self, weak w] _ in
+                if let token { NotificationCenter.default.removeObserver(token) }
+                MainActor.assumeIsolated {
+                    self?.settingsFrame = w?.frame
+                    self?.settingsWindow = nil
+                }
+                DispatchQueue.main.async { w?.contentView = nil }     // after AppKit has finished closing it
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
